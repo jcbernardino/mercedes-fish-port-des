@@ -30,7 +30,7 @@
       ]
     },
     {
-      "source": "/(favicon\\.svg|og-image\\.png)",
+      "source": "/(favicon\\.svg|og-image\\.png|mercedes-bulungan-logo-v1\\.png)",
       "headers": [
         {
           "key": "Cache-Control",

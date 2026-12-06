@@ -1,6 +1,6 @@
 # Mercedes Fish Port DES
 
-[Public GitHub repository](https://github.com/jcbernardino/mercedes-fish-port-des)
+[Live demo](https://mercedesbulungan.vercel.app/) · [Public GitHub repository](https://github.com/jcbernardino/mercedes-fish-port-des)
 
 Browser implementation of **Discrete-Event Simulation Model for Analyzing Congestion in Fish Catch Unloading and Buyer Transaction Processes at Mercedes Fish Port, Camarines Norte** by Kyle Brendan I. Era, Jay Clifford Bernardino, and Russel Dan E. Garfin, University of Camarines Norte.
 
@@ -44,7 +44,7 @@ git commit -m "Describe your change"
 git push
 ```
 
-Vercel’s Git integration deploys pushes to main and can create pull request previews.
+The current production site uses Vercel Drop. To update it, upload the static files and choose **Deploy to an existing project instead → mercedes-fish-port-des**. With a Git connection, Vercel can deploy pushes to main and create pull request previews.
 
 ### Troubleshooting
 
