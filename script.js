@@ -514,7 +514,12 @@ const $ = id => document.getElementById(id);
 const all = (selector, root = document) => [...root.querySelectorAll(selector)];
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const colorPreference = matchMedia('(prefers-color-scheme: light)');
-let themeOverride = false;
+const themePreferenceKey = 'mercedes-theme';
+let themeOverride = null;
+try {
+  const savedTheme = localStorage.getItem(themePreferenceKey);
+  if (savedTheme === 'light' || savedTheme === 'dark') themeOverride = savedTheme;
+} catch { /* The theme still works when browser storage is unavailable. */ }
 let refreshTheme = () => {};
 
 function element(tag, text, className) {
@@ -535,17 +540,20 @@ function setTheme(light) {
 }
 
 function flipTheme() {
-  themeOverride = true;
-  setTheme(document.documentElement.dataset.theme !== 'light');
+  const light = document.documentElement.dataset.theme !== 'light';
+  themeOverride = light ? 'light' : 'dark';
+  setTheme(light);
+  try {
+    localStorage.setItem(themePreferenceKey, themeOverride);
+  } catch { /* Keep the choice for the current page. */ }
 }
-setTheme(colorPreference.matches);
+setTheme(themeOverride === null ? colorPreference.matches : themeOverride === 'light');
 colorPreference.addEventListener('change', () => { if (!themeOverride) setTheme(colorPreference.matches); });
 $('theme')?.addEventListener('click', flipTheme);
 
-/* Consent is the only durable state. Integrations may register through the hooks below. */
+/* Optional integrations may register through the consent hooks below. */
 const consentListeners = new Set();
 const preferenceFields = ['statistics', 'marketing'];
-const NEVER = { statistics: false, marketing: false };
 const cookieSeconds = 180 * 24 * 3600;
 let consent = readConsent();
 
@@ -619,12 +627,10 @@ const cookieBanner = $('cookie-banner');
 document.querySelector('main').before(cookieBanner);
 const focusAfterConsent = () => ($('hero-run') ?? document.querySelector('.topbar .brand')).focus({ preventScroll: true });
 let cookieTrigger;
-let cookieSaved = false;
 $('cookie-banner').hidden = !!consent;
 for (const trigger of all('[data-cookie-settings]')) trigger.addEventListener('click', () => {
   if (cookieModal.open) return;
   cookieTrigger = trigger;
-  cookieSaved = false;
   for (const category of preferenceFields) {
     $(category + '-switch').setAttribute('aria-checked', String(consent?.[category] ?? false));
   }
@@ -649,8 +655,7 @@ cookieModal.addEventListener('keydown', event => {
   }
 });
 cookieModal.addEventListener('close', () => {
-  if (!cookieSaved) writeConsent(NEVER);
-  if (cookieTrigger?.closest('#cookie-banner')) focusAfterConsent();
+  if (cookieBanner.hidden && cookieTrigger?.closest('#cookie-banner')) focusAfterConsent();
   else cookieTrigger?.focus({ preventScroll: true });
 });
 for (const button of all('[data-consent]')) button.addEventListener('click', () => {
@@ -658,11 +663,9 @@ for (const button of all('[data-consent]')) button.addEventListener('click', () 
   const values = choice === 'save' ? Object.fromEntries(preferenceFields.map(key =>
     [key, $(key + '-switch').getAttribute('aria-checked') === 'true'])) :
     { statistics: choice === 'accept', marketing: choice === 'accept' };
-  cookieSaved = true;
-  const modalWasOpen = cookieModal.open;
-  if (modalWasOpen) cookieModal.close();
   writeConsent(values);
-  if (!modalWasOpen) focusAfterConsent();
+  if (cookieModal.open) cookieModal.close();
+  else focusAfterConsent();
 });
 
 if ($('port')) {
@@ -1151,7 +1154,6 @@ function updateBenchmarks() {
   $('calc-c').value = sim.openBerths;
   drawCalculator(true);
 }
-let comparisonFollowsArrival = false;
 function setParam(key, value) {
   if (paperMode || params[key] === value) return;
   const previousTime = sim.t;
@@ -1160,7 +1162,7 @@ function setParam(key, value) {
   if (key === 'seed' || sim.done && key !== 'reps') resetSimulation();
   else if (key !== 'reps') {
     sim.edit(params, FIELDS[key][0] + ' → ' + value);
-    if (comparison && (key === 'hours' || (key === 'lambda' && comparisonFollowsArrival))) {
+    if (comparison && key === 'hours') {
       comparison.edit({ ...comparison.p, [key]: value }, FIELDS[key][0] + ' → ' + value);
     }
   }
@@ -1182,12 +1184,12 @@ function choosePreset(index, jumpToLive = false) {
 }
 
 function setupCompare() {
+  if (comparison && selectedSim === comparison) clearSelection();
   if ($('compare').getAttribute('aria-pressed') !== 'true') { comparison = null; return; }
   const index = Number($('compare-preset').value);
-  const overrides = { seed: params.seed, hours: params.hours };
-  comparisonFollowsArrival = index < STUDY_PRESETS.length && mode < STUDY_PRESETS.length;
-  if (comparisonFollowsArrival) overrides.lambda = params.lambda;
-  comparison = new Port(preset(index, overrides), { live: true });
+  comparison = new Port(preset(index, { seed: params.seed, hours: params.hours }), { live: true });
+  comparison.end = sim.end;
+  processThrough(comparison, sim.t, Infinity);
 }
 
 function stopJump() {
@@ -1207,13 +1209,19 @@ function resetSimulation() {
   updateHUD(true);
 }
 
+function boatIdQuery() {
+  return $('boat-filter').value.trim().replace(/^(?:B\s*)?#?\s*/i, '');
+}
 function selectBoat(boat, port = sim, fromMap = false) {
   if (!boat) return;
   selected = boat.id;
   selectedSim = port;
   $('entity-card').hidden = false;
   $('boat-select').value = port === sim ? String(boat.id) : '';
-  if (fromMap && port === sim && $('boat-filter').value && !String(boat.id).includes($('boat-filter').value.trim().replace(/^B/i, ''))) $('boat-filter').value = '';
+  if (fromMap && port === sim) {
+    const query = boatIdQuery();
+    if (query && String(boat.id) !== query) $('boat-filter').value = '';
+  }
   traceDirty = true;
   updateEntity();
 }
@@ -1306,14 +1314,14 @@ for (const [index, canvas] of [$('port'), $('port-b')].entries()) {
 
 function renderTrace() {
   const filter = $('event-filter').value;
-  const query = $('boat-filter').value.trim().replace(/^B[# ]*/i, '').replace(/^#/, '');
+  const query = boatIdQuery();
   const shown = [];
   let matched = 0;
   const filterId = selectedSim === sim && selected !== null && !query;
   let pinned = null;
   for (let i = sim.trace.length - 1; i >= 0; i--) {
     const row = sim.trace[i];
-    if ((filter && row.type !== filter) || (query && !String(row.id).includes(query))) continue;
+    if ((filter && row.type !== filter) || (query && String(row.id) !== query)) continue;
     if (shown.length < 160) shown.push(row);
     if (filterId && row.id === selected && pinned === null) pinned = row;
     matched++;
@@ -1437,9 +1445,13 @@ $('compare').addEventListener('click', () => {
   $('compare').setAttribute('aria-pressed', String(enabled));
   $('compare-scene').hidden = $('comparison-tools').hidden = $('divider').hidden = !enabled;
   $('scenes').classList.toggle('comparing', enabled);
-  resetSimulation();
+  setupCompare();
+  updateHUD(true);
 });
-$('compare-preset').addEventListener('change', resetSimulation);
+$('compare-preset').addEventListener('change', () => {
+  setupCompare();
+  updateHUD(true);
+});
 $('heat').addEventListener('click', () => {
   heat = !heat;
   $('heat').setAttribute('aria-pressed', String(heat));
@@ -2065,10 +2077,11 @@ $('export-summary').addEventListener('click', () => {
 /* Verification, equation explorer and onboarding. */
 function renderChecks() {
   const metrics = sim.metrics();
+  const bothStagesStarted = sim.waitCount > 0 && sim.buyerCount > 0;
   const checks = [
-    ['entities', 'Entities created and linked to unloaded catches', sim.arrived > 0],
-    ['fcfs', 'Both queues serve requests in FCFS order', sim.waitCount > 0],
-    ['capacity', 'Resource assignments respect open capacity', sim.waitCount > 0],
+    ['entities', 'Entities created and linked to unloaded catches', bothStagesStarted],
+    ['fcfs', 'Both queues serve requests in FCFS order', bothStagesStarted],
+    ['capacity', 'Resource assignments respect open capacity', bothStagesStarted],
     ['estimators', 'Time integrals, turnaround parts and ending counts reconcile', sim.t > 0]
   ];
   const list = $('checks');
