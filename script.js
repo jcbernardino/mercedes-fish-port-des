@@ -1951,7 +1951,7 @@ $('run-demo').addEventListener('click', async () => {
     renderDemoRows(DEMO_COMPARISONS[comparison], groups);
     setText('demo-status', 'Results from ' + BASE.reps + ' runs per scenario. Select a row name to open its live map.');
   } catch {
-    setText('demo-status', 'The demo could not finish. Try running it again.');
+    setText('demo-status', 'The comparison could not finish. Try running it again.');
   } finally {
     lockJobs(false);
   }
