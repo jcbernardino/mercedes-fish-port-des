@@ -610,7 +610,12 @@ document.body.insertAdjacentHTML('beforeend', `
   <h3 id="cookie-title">About cookies</h3>
   <p id="cookie-body">We use a cookie to remember your choice. You can accept or reject optional cookies, or choose your preferences.</p>
   <a href="./cookie-policy.html">Cookie statement</a><a href="./privacy-policy.html">Privacy statement</a>
-  <div class="actions"><button type="button" data-consent="accept">Accept all</button><button type="button" data-consent="reject">Reject optional</button><button type="button" data-cookie-settings aria-haspopup="dialog">Preferences</button></div>
+  <div class="actions">
+    <button type="button" data-consent="accept">Accept all</button>
+    <button type="button" data-consent="reject">Reject optional</button>
+    <button type="button" id="keep-cookie-choices" hidden>Keep my choices</button>
+    <button type="button" data-cookie-settings aria-haspopup="dialog">Preferences</button>
+  </div>
 </section>
 <dialog id="cookie-modal" aria-labelledby="preferences-title">
   <button class="icon-button dialog-close" type="button" id="close-cookie" aria-label="Close preferences">×</button>
@@ -626,8 +631,18 @@ const cookieModal = $('cookie-modal');
 const cookieBanner = $('cookie-banner');
 document.querySelector('main').before(cookieBanner);
 const focusAfterConsent = () => ($('hero-run') ?? document.querySelector('.topbar .brand')).focus({ preventScroll: true });
+const keepCookieChoices = $('keep-cookie-choices');
 let cookieTrigger;
-$('cookie-banner').hidden = !!consent;
+cookieBanner.hidden = !!consent && !$('port');
+if (consent) {
+  $('cookie-body').textContent = 'Your saved cookie settings are active. You can keep them or change your preferences.';
+  for (const button of all('[data-consent]', cookieBanner)) button.hidden = true;
+  keepCookieChoices.hidden = false;
+}
+keepCookieChoices.addEventListener('click', () => {
+  cookieBanner.hidden = true;
+  focusAfterConsent();
+});
 for (const trigger of all('[data-cookie-settings]')) trigger.addEventListener('click', () => {
   if (cookieModal.open) return;
   cookieTrigger = trigger;
