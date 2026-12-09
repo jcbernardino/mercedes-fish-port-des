@@ -1095,11 +1095,6 @@ for (const [key, [name, source, symbol]] of Object.entries(FIELDS)) {
   $(advanced ? 'advanced-parameter-fields' : 'parameter-fields').append(group);
 }
 
-function updateSpeed(value) {
-  const speed = clamp(Number(value), 1, 600);
-  $('speed').value = speed;
-  setText('speed-value', speed + '×');
-}
 function updateParams() {
   for (const [key, { input, slider }] of inputByKey) {
     if (input.value !== String(params[key])) input.value = params[key];
@@ -1463,7 +1458,7 @@ $('boat-select').addEventListener('change', e => {
 });
 $('boat-select').closest('details').addEventListener('toggle', () => updateHUD(true));
 $('close-entity').addEventListener('click', () => { clearSelection(); updateHUD(); });
-$('speed').addEventListener('input', e => updateSpeed(e.target.value));
+$('speed').addEventListener('input', e => setText('speed-value', e.target.value + '×'));
 $('play').addEventListener('click', togglePlayback);
 $('step').addEventListener('click', stepForward);
 $('reset').addEventListener('click', resetSimulation);
