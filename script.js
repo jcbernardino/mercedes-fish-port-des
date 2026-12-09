@@ -12,12 +12,29 @@ const BASE = Object.freeze({
   lambda: 6, unload: 25, c: 3, b: 2, buyer: 20, distribution: 'lognormal',
   cv: 0.5, buyerCV: 0.5, behavior: 'depart', hours: 12, reps: 30, seed: 2026
 });
-const PRESETS = [
-  { name: 'Baseline', short: 'Baseline', note: 'Table II · current configuration', values: {} },
-  { name: '+1 Unloading Space', short: '+1 berth', note: 'Scenario 1 · four unloading spaces', values: { c: 4 } },
-  { name: '+25% Unloading Speed', short: '+25% speed', note: 'Scenario 2 · 20 min unloading', values: { unload: 20 } },
-  { name: 'Oversupply / Prolonged Buyer Negotiation', short: 'Oversupply', note: 'Scenario 3 · 28 min buyer service', values: { buyer: 28, buyerCV: 0.75 } }
+const STUDY_PRESETS = [
+  { name: 'Baseline', short: 'Baseline', guide: 'The illustrative baseline uses 6 boats per hour, 3 unloading berths, and 2 buyer stations.', values: {} },
+  { name: '+1 Unloading Space', short: '+1 berth', guide: 'Open a fourth unloading berth to see if boats wait less.', values: { c: 4 } },
+  { name: '+25% Unloading Speed', short: '+25% speed', guide: 'Reduce the average unloading time from 25 to 20 minutes.', values: { unload: 20 } },
+  { name: 'Oversupply / Prolonged Buyer Negotiation', short: 'Oversupply', guide: 'Test 28 minutes per sale with more variation in negotiation times.', values: { buyer: 28, buyerCV: 0.75 } }
 ];
+const PRESETS = [
+  ...STUDY_PRESETS,
+  { name: 'Fewer boat arrivals', short: '4 boats/h', guide: 'Test 4 arrivals per hour, or 15 minutes between boats on average.', values: { lambda: 4 } },
+  { name: 'More boat arrivals', short: '8 boats/h', guide: 'Test 8 arrivals per hour, or 7.5 minutes between boats on average.', values: { lambda: 8 } },
+  { name: 'Longer negotiation', short: '24 min per sale', guide: 'Test an average of 24 minutes per sale with baseline variability.', values: { buyer: 24 } },
+  { name: 'Prolonged negotiation', short: '28 min per sale', guide: 'Test an average of 28 minutes per sale with baseline variability.', values: { buyer: 28 } }
+];
+const DEMO_COMPARISONS = {
+  arrivals: {
+    indices: [4, 0, 5], key: 'lambda', inputLabel: 'Boats per hour',
+    description: 'Test 4, 6, and 8 boats per hour. With 6 boats per hour, there are 10 minutes between arrivals on average.'
+  },
+  negotiation: {
+    indices: [0, 6, 7], key: 'buyer', inputLabel: 'Minutes per sale',
+    description: 'Test 20, 24, and 28 minutes per sale. The variability in negotiation times stays at the baseline level.'
+  }
+};
 const EVENTS = ['BoatArrival', 'UnloadStart', 'UnloadEnd', 'BuyerStart', 'BuyerEnd', 'BoatDeparture'];
 const RANGE = {
   lambda: [0, 120, 0.1], unload: [0.1, 180, 0.1], c: [1, 12, 1], b: [1, 12, 1],
@@ -467,13 +484,15 @@ function runReplication(job, scenario, replication) {
 }
 
 async function runJob(job, update, yieldToBrowser = false) {
+  const indices = job.type === 'demo' ? DEMO_COMPARISONS[job.comparison].indices :
+    job.type === 'verify' ? [0] : STUDY_PRESETS.map((_, index) => index);
   const groups = [];
   let deadline = performance.now() + 12;
-  for (let i = 0; i < (job.type === 'verify' ? 1 : PRESETS.length); i++) {
+  for (const [i, scenario] of indices.entries()) {
     const rows = [];
     groups.push(rows);
     for (let j = 0; j < job.params.reps; j++) {
-      const row = runReplication(job, i, j);
+      const row = runReplication(job, scenario, j);
       rows.push(row);
       update(i, j + 1, row.wq);
       if (yieldToBrowser && performance.now() >= deadline) {
@@ -965,12 +984,6 @@ function drawPort(canvas, port, index, now) {
 
 
 const UNLOADING_BENCHMARK = 'Unloading-only benchmark';
-const SCENARIO_GUIDE = [
-  'The study’s baseline uses 3 unloading berths and 2 buyer stations.',
-  'Open a fourth unloading berth to see if boats wait less.',
-  'Reduce the average unloading time from 25 to 20 minutes.',
-  'Let buyers take an average of 28 minutes per sale instead of 20.'
-];
 
 function unloadingBenchmarkText(load, berths) {
   if (!berths) return UNLOADING_BENCHMARK + ' · No open berths';
@@ -981,23 +994,23 @@ function setBadge(id, text, state) {
   if (node.textContent !== text) node.textContent = text;
   node.className = 'badge' + (state ? ' ' + state : '');
 }
-function presetOptions(select, custom = false) {
-  PRESETS.forEach((p, i) => select.add(new Option(p.short, i)));
+function presetOptions(select, custom = false, presets = PRESETS) {
+  presets.forEach((p, i) => select.add(new Option(p.short, i)));
   if (custom) select.add(new Option('Custom settings', '-1'));
 }
 presetOptions($('preset'), true);
 presetOptions($('compare-preset'));
-presetOptions($('hist-scenario'));
+presetOptions($('hist-scenario'), false, STUDY_PRESETS);
 $('compare-preset').value = '1';
 
 const FIELDS = {
-  lambda: ['Boat arrivals per hour', 'Port observation', 'λ'],
-  c: ['Unloading berths', 'Port observation', 'c'],
-  unload: ['Average unloading time (min)', 'Port observation', 'S'],
-  b: ['Buyer stations', 'Section III', 'b'],
-  buyer: ['Average time per sale (min)', 'Observation', 'S'],
-  behavior: ['What boats do after unloading', 'Observation', 'W'],
-  distribution: ['Service distribution', 'Observation/fit', 'S'],
+  lambda: ['Boat arrivals per hour', 'Model assumption', 'λ'],
+  c: ['Unloading berths', 'Model assumption', 'c'],
+  unload: ['Average unloading time (min)', 'Model assumption', 'S'],
+  b: ['Buyer stations', 'Model assumption', 'b'],
+  buyer: ['Average time per sale (min)', 'Model assumption', 'S'],
+  behavior: ['What boats do after unloading', 'Model assumption', 'W'],
+  distribution: ['Service distribution', 'Model assumption', 'S'],
   cv: ['Unloading coefficient of variation', 'App assumption', 'S'],
   buyerCV: ['Buyer coefficient of variation', 'App assumption', 'S'],
   hours: ['Length of each day (hours)', 'Section II-F', 'T'],
@@ -1098,7 +1111,13 @@ function updateParams() {
     }
   }
   $('preset').value = mode;
-  $('preset').options[$('preset').options.length - 1].disabled = paperMode;
+  for (const option of $('preset').options) {
+    const index = Number(option.value);
+    option.disabled = paperMode && (index < 0 || index >= STUDY_PRESETS.length);
+  }
+  for (const option of $('compare-preset').options) {
+    option.disabled = paperMode && Number(option.value) >= STUDY_PRESETS.length;
+  }
   $('live-seed').value = params.seed;
   $('rep-slider').value = params.reps;
   setText('rep-value', params.reps);
@@ -1109,7 +1128,7 @@ function updateParams() {
   $('published').classList.toggle('paper-highlight', paperMode);
   $('parameter-drawer').classList.toggle('paper-highlight', paperMode);
   document.querySelector('.source-data').classList.toggle('paper-highlight', paperMode);
-  setText('scenario-description', mode < 0 ? 'Using the values in Simulation settings.' : SCENARIO_GUIDE[mode]);
+  setText('scenario-description', mode < 0 ? 'Using the values in Simulation settings.' : PRESETS[mode].guide);
   $('add-berth').disabled = paperMode || sim.done || params.c >= RANGE.c[1];
   $('remove-berth').disabled = paperMode || sim.done || params.c <= 1;
   $('add-buyer').disabled = paperMode || sim.done || params.b >= RANGE.b[1];
@@ -1137,6 +1156,7 @@ function updateBenchmarks() {
   $('calc-c').value = sim.openBerths;
   drawCalculator(true);
 }
+let comparisonFollowsArrival = false;
 function setParam(key, value) {
   if (paperMode || params[key] === value) return;
   const previousTime = sim.t;
@@ -1145,7 +1165,7 @@ function setParam(key, value) {
   if (key === 'seed' || sim.done && key !== 'reps') resetSimulation();
   else if (key !== 'reps') {
     sim.edit(params, FIELDS[key][0] + ' → ' + value);
-    if (comparison && ['lambda', 'hours'].includes(key)) {
+    if (comparison && (key === 'hours' || (key === 'lambda' && comparisonFollowsArrival))) {
       comparison.edit({ ...comparison.p, [key]: value }, FIELDS[key][0] + ' → ' + value);
     }
   }
@@ -1168,8 +1188,11 @@ function choosePreset(index, jumpToLive = false) {
 
 function setupCompare() {
   if ($('compare').getAttribute('aria-pressed') !== 'true') { comparison = null; return; }
-  comparison = new Port(preset(Number($('compare-preset').value), { lambda: params.lambda, seed: params.seed, hours: params.hours }), { live: true });
-  // Rewind both sides to guarantee identical arrival streams.
+  const index = Number($('compare-preset').value);
+  const overrides = { seed: params.seed, hours: params.hours };
+  comparisonFollowsArrival = index < STUDY_PRESETS.length && mode < STUDY_PRESETS.length;
+  if (comparisonFollowsArrival) overrides.lambda = params.lambda;
+  comparison = new Port(preset(index, overrides), { live: true });
 }
 
 function stopJump() {
@@ -1466,7 +1489,8 @@ $('paper-mode').addEventListener('click', () => {
   paperMode = !paperMode;
   if (paperMode) {
     $('published').open = true;
-    choosePreset(Math.max(0, mode));
+    if (Number($('compare-preset').value) >= STUDY_PRESETS.length) $('compare-preset').value = '1';
+    choosePreset(mode >= 0 && mode < STUDY_PRESETS.length ? mode : 0);
   } else updateParams();
 });
 $('parameters').addEventListener('click', () => $('parameter-drawer').showModal());
@@ -1810,10 +1834,10 @@ for (const canvas of all('canvas.chart')) {
   });
 }
 
-for (const [index, p] of PRESETS.entries()) {
+for (const [index, p] of STUDY_PRESETS.entries()) {
   const button = element('button', undefined, 'preset-card');
   button.type = 'button';
-  button.append(element('strong', p.short), element('small', SCENARIO_GUIDE[index]));
+  button.append(element('strong', p.short), element('small', p.guide));
   const metrics = element('span', undefined, 'scenario-metrics');
   metrics.hidden = true;
   button.append(metrics);
@@ -1869,8 +1893,66 @@ function executeJob(job, update, fallback) {
 }
 function lockJobs(locked) {
   busyJob = locked;
-  $('run-batch').disabled = $('verify-run').disabled = locked;
+  $('run-demo').disabled = $('demo-comparison').disabled = $('run-batch').disabled = $('verify-run').disabled = locked;
 }
+function currentDemo() {
+  return DEMO_COMPARISONS[$('demo-comparison').value];
+}
+
+function resetDemo() {
+  const demo = currentDemo();
+  setText('demo-description', demo.description);
+  setText('demo-input-label', demo.inputLabel);
+  setText('demo-status', '');
+  $('demo-results').hidden = true;
+  $('demo-rows').replaceChildren();
+}
+
+function renderDemoRows(demo, groups) {
+  const rows = groups.map((raw, rowIndex) => {
+    const index = demo.indices[rowIndex];
+    const row = element('tr');
+    const name = element('th');
+    name.scope = 'row';
+    const button = element('button', PRESETS[index].name);
+    button.type = 'button';
+    button.title = 'Open this scenario in the live map';
+    button.addEventListener('click', () => {
+      if (index >= STUDY_PRESETS.length) paperMode = false;
+      params = { ...BASE };
+      choosePreset(index, true);
+    });
+    name.append(button);
+    const { wq, buyerWait, x } = aggregate(raw);
+    row.append(name, element('td', String(preset(index)[demo.key])),
+      element('td', fmt(wq.mean, 2)), element('td', fmt(buyerWait.mean, 2)), element('td', fmt(x.mean, 2)));
+    return row;
+  });
+  $('demo-rows').replaceChildren(...rows);
+  $('demo-results').hidden = false;
+}
+
+$('demo-comparison').addEventListener('change', resetDemo);
+$('run-demo').addEventListener('click', async () => {
+  if (busyJob) return;
+  resetDemo();
+  lockJobs(true);
+  setText('demo-status', 'Running ' + BASE.reps + ' simulated days per scenario…');
+  try {
+    const comparison = $('demo-comparison').value;
+    const groups = await executeJob({ type: 'demo', comparison, params: BASE }, () => {}, () => {});
+    renderDemoRows(DEMO_COMPARISONS[comparison], groups);
+    setText('demo-status', 'Results from ' + BASE.reps + ' runs per scenario. Select a row name to open its live map.');
+  } catch {
+    setText('demo-status', 'The demo could not finish. Try running it again.');
+  } finally {
+    lockJobs(false);
+  }
+});
+setText('demo-settings', BASE.reps + ' runs per scenario · ' + BASE.hours + ' hours per run · ' +
+  BASE.c + ' berths · ' + BASE.unload + ' min to unload · ' + BASE.b + ' buyer stations · Depart mode');
+resetDemo();
+
 function resultsTable() {
   const keys = ['wq', 'lq', 'rho', 'w', 'x', 'buyerWait'];
   const tbody = $('result-rows');
@@ -1910,10 +1992,10 @@ $('run-batch').addEventListener('click', async () => {
   const p = { ...params };
   let fallback = false, lastMessage = 0;
   const progress = $('batch-progress');
-  progress.max = p.reps * PRESETS.length;
+  progress.max = p.reps * STUDY_PRESETS.length;
   progress.value = 0;
   progress.hidden = false;
-  liveWaitSamples = PRESETS.map(() => []);
+  liveWaitSamples = STUDY_PRESETS.map(() => []);
   const precisionCard = $('chart-ci').closest('article');
   const cards = all('#batch-charts > article');
   if (!repResults) {

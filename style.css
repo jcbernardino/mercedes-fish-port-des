@@ -171,6 +171,11 @@ tr.selected { background: var(--wash); }
 .scenario-metric b { color: var(--text); white-space: nowrap; }
 .experiment, .verify-panel, .model-panel, .notes { padding: 17px; margin-top: 13px; }
 .experiment .disclosure { border-top: 1px solid var(--line); }
+.demo-controls { margin-block: 10px; }
+.demo-controls select { max-width: 100%; }
+#demo-settings, #demo-status { margin-block: 7px; }
+#demo-status:empty { margin: 0; }
+#demo-results td { white-space: nowrap; }
 #batch-status { margin-top: 7px; }
 #batch-settings .actions { margin-top: 8px; }
 .table-scroll { overflow: auto; margin-block: 9px; max-width: 100%; }
