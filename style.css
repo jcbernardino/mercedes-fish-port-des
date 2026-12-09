@@ -244,7 +244,7 @@ dialog { color: var(--text); background: var(--panel); border: 1px solid var(--l
 dialog::backdrop { background: #000a; }
 dialog h2 { font-size: 27px; }
 .dialog-close { float: right; }
-.cookie-banner {
+.site-preferences-card {
   position: fixed; z-index: 24;
   right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom));
   width: min(410px, calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
@@ -254,11 +254,11 @@ dialog h2 { font-size: 27px; }
   background: var(--panel); color: var(--text); border-radius: var(--round);
   box-shadow: 0 12px 40px var(--shadow);
 }
-.cookie-banner h3 { font-size: 19px; }
-.cookie-banner p { font-size: 13px; margin: 5px 0 9px; color: var(--sub); }
-.cookie-banner a { font-weight: 600; font-size: 12px; margin-right: 9px; }
-.cookie-banner .actions { margin-top: 10px; }
-.cookie-banner .actions button { flex: 1 1 auto; min-height: 40px; padding-inline: 9px; font-size: 13px; }
+.site-preferences-card h3 { font-size: 19px; }
+.site-preferences-card p { font-size: 13px; margin: 5px 0 9px; color: var(--sub); }
+.site-preferences-card a { font-weight: 600; font-size: 12px; margin-right: 9px; }
+.site-preferences-card .actions { margin-top: 10px; }
+.site-preferences-card .actions button { flex: 1 1 auto; min-height: 40px; padding-inline: 9px; font-size: 13px; }
 .cookie-category { display: grid; grid-template-columns: 1fr auto; gap: 8px; border-top: 1px solid var(--line); padding: 10px 0; }
 .cookie-category span { display: block; color: var(--sub); font-size: 12px; }
 .switch { min-width: 44px; width: 44px; min-height: 25px; height: 25px; align-self: center; border-radius: 30px; padding: 0; }

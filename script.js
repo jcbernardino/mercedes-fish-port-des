@@ -601,14 +601,14 @@ function writeConsent(choice) {
   if (consent.marketing && !previous?.marketing) enableMarketing();
   if (!consent.statistics) disableStatistics();
   if (!consent.marketing) disableMarketing();
-  $('cookie-banner').hidden = true;
+  cookieBanner.hidden = true;
   for (const listener of consentListeners) listener(getConsent());
 }
 
 document.body.insertAdjacentHTML('beforeend', `
-<section class="cookie-banner" id="cookie-banner" aria-labelledby="cookie-title" aria-describedby="cookie-body" hidden>
-  <h3 id="cookie-title">About cookies</h3>
-  <p id="cookie-body">We use a cookie to remember your choice. You can accept or reject optional cookies, or choose your preferences.</p>
+<section class="site-preferences-card" id="site-preferences-notice" aria-labelledby="site-preferences-heading" aria-describedby="site-preferences-description" hidden>
+  <h3 id="site-preferences-heading">About cookies</h3>
+  <p id="site-preferences-description">We use a cookie to remember your choice. You can accept or reject optional cookies, or choose your preferences.</p>
   <a href="./cookie-policy.html">Cookie statement</a><a href="./privacy-policy.html">Privacy statement</a>
   <div class="actions">
     <button type="button" data-consent="accept">Accept all</button>
@@ -628,14 +628,14 @@ document.body.insertAdjacentHTML('beforeend', `
 `.trim());
 
 const cookieModal = $('cookie-modal');
-const cookieBanner = $('cookie-banner');
+const cookieBanner = $('site-preferences-notice');
 document.querySelector('main').before(cookieBanner);
 const focusAfterConsent = () => ($('hero-run') ?? document.querySelector('.topbar .brand')).focus({ preventScroll: true });
 const keepCookieChoices = $('keep-cookie-choices');
 let cookieTrigger;
 cookieBanner.hidden = !!consent && !$('port');
 if (consent) {
-  $('cookie-body').textContent = 'Your saved cookie settings are active. You can keep them or change your preferences.';
+  $('site-preferences-description').textContent = 'Your saved cookie settings are active. You can keep them or change your preferences.';
   for (const button of all('[data-consent]', cookieBanner)) button.hidden = true;
   keepCookieChoices.hidden = false;
 }
@@ -670,7 +670,7 @@ cookieModal.addEventListener('keydown', event => {
   }
 });
 cookieModal.addEventListener('close', () => {
-  if (cookieBanner.hidden && cookieTrigger?.closest('#cookie-banner')) focusAfterConsent();
+  if (cookieBanner.hidden && cookieTrigger && cookieBanner.contains(cookieTrigger)) focusAfterConsent();
   else cookieTrigger?.focus({ preventScroll: true });
 });
 for (const button of all('[data-consent]')) button.addEventListener('click', () => {
