@@ -266,6 +266,16 @@ dialog h2 { font-size: 27px; }
 .switch[aria-checked="true"] { background: #1459db; }
 .switch[aria-checked="true"]::before { background: #fff; transform: translateX(18px); }
 .policy { max-width: 790px; padding-block: 44px; min-height: 70vh; }
+.policy-back { gap: 8px; min-height: 42px; font-size: 13px; }
+.policy-back-icon { position: relative; flex: 0 0 16px; width: 16px; height: 16px; color: var(--sky); }
+.policy-back-icon::before {
+  content: ""; position: absolute; top: 7px; left: 3px; width: 11px; border-top: 2px solid currentColor;
+}
+.policy-back-icon::after {
+  content: ""; position: absolute; box-sizing: border-box; top: 50%; left: 3px; width: 7px; height: 7px;
+  border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-50%) rotate(45deg);
+}
+.policy-email { overflow-wrap: anywhere; }
 .policy h1 { font-size: clamp(38px, 7vw, 66px); margin: 13px 0 20px; }
 .policy h2 { font-size: 25px; margin-top: 22px; margin-bottom: 6px; }
 .ripple { position: absolute; pointer-events: none; border-radius: 50%; width: 15px; height: 15px; background: #ffffff36; animation: ripple .5s ease-out forwards; }
