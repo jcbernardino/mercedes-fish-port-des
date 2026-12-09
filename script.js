@@ -497,8 +497,6 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const colorPreference = matchMedia('(prefers-color-scheme: light)');
 let themeOverride = false;
 let refreshTheme = () => {};
-let tourAfterConsent = () => {};
-let dismissTour = () => {};
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -578,19 +576,15 @@ function writeConsent(choice) {
   if (!consent.marketing) disableMarketing();
   $('cookie-banner').hidden = true;
   for (const listener of consentListeners) listener(getConsent());
-  if (!previous) tourAfterConsent();
 }
 
 document.body.insertAdjacentHTML('beforeend', `
-<section class="cookie-banner" id="cookie-banner" role="dialog" aria-labelledby="cookie-title" aria-describedby="cookie-body" hidden>
+<section class="wrap cookie-banner" id="cookie-banner" aria-labelledby="cookie-title" aria-describedby="cookie-body" hidden>
   <h3 id="cookie-title">About cookies</h3>
   <p id="cookie-body">We use cookies to keep the site working and to see how it&#39;s used. Statistics and marketing only switch on if you say so.</p>
   <a href="./cookie-policy.html">Cookie statement</a><a href="./privacy-policy.html">Privacy statement</a>
   <div class="actions"><button type="button" class="primary" data-consent="accept">Accept all</button><button type="button" data-consent="reject">Reject all</button><button type="button" data-cookie-settings>Preferences</button></div>
 </section>
-<button class="cookie-float" data-cookie-settings type="button" aria-label="Cookie settings" title="Cookie settings">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3a9 9 0 1 0 10 10c-4 0-8-4-8-9z M7.5 10h.1 M12.5 15h.1 M8 16.5h.1"/></svg>
-</button>
 <dialog id="cookie-modal" aria-labelledby="preferences-title">
   <button class="icon-button dialog-close" type="button" id="close-cookie" aria-label="Close preferences">×</button>
   <h2 id="preferences-title">Cookie preferences</h2>
@@ -602,6 +596,9 @@ document.body.insertAdjacentHTML('beforeend', `
 `.trim());
 
 const cookieModal = $('cookie-modal');
+const cookieBanner = $('cookie-banner');
+document.querySelector('main').before(cookieBanner);
+const focusAfterConsent = () => ($('hero-run') ?? document.querySelector('.topbar .brand')).focus({ preventScroll: true });
 let cookieTrigger;
 let cookieSaved = false;
 $('cookie-banner').hidden = !!consent;
@@ -609,7 +606,6 @@ for (const trigger of all('[data-cookie-settings]')) trigger.addEventListener('c
   if (cookieModal.open) return;
   cookieTrigger = trigger;
   cookieSaved = false;
-  dismissTour();
   for (const category of preferenceFields) {
     $(category + '-switch').setAttribute('aria-checked', String(consent?.[category] ?? false));
   }
@@ -635,8 +631,8 @@ cookieModal.addEventListener('keydown', event => {
 });
 cookieModal.addEventListener('close', () => {
   if (!cookieSaved) writeConsent(NEVER);
-  const focusTarget = cookieTrigger?.closest('#cookie-banner') ? document.querySelector('.cookie-float') : cookieTrigger;
-  focusTarget?.focus({ preventScroll: true });
+  if (cookieTrigger?.closest('#cookie-banner')) focusAfterConsent();
+  else cookieTrigger?.focus({ preventScroll: true });
 });
 for (const button of all('[data-consent]')) button.addEventListener('click', () => {
   const choice = button.dataset.consent;
@@ -647,7 +643,7 @@ for (const button of all('[data-consent]')) button.addEventListener('click', () 
   const modalWasOpen = cookieModal.open;
   if (modalWasOpen) cookieModal.close();
   writeConsent(values);
-  if (!modalWasOpen) document.querySelector('.cookie-float').focus({ preventScroll: true });
+  if (!modalWasOpen) focusAfterConsent();
 });
 
 if ($('port')) {
@@ -968,10 +964,17 @@ function drawPort(canvas, port, index, now) {
 }
 
 
-function calibrationText(a, c) {
-  if (!c) return 'Unavailable · all berths closed';
-  if (a.rho >= 1) return 'Unstable · ρ ≥ 1';
-  return a.rho >= .8 ? 'Stable · high load' : 'Stable · ρ < 1';
+const UNLOADING_BENCHMARK = 'Unloading-only benchmark';
+const SCENARIO_GUIDE = [
+  'The study’s baseline uses 3 unloading berths and 2 buyer stations.',
+  'Open a fourth unloading berth to see if boats wait less.',
+  'Reduce the average unloading time from 25 to 20 minutes.',
+  'Let buyers take an average of 28 minutes per sale instead of 20.'
+];
+
+function unloadingBenchmarkText(load, berths) {
+  if (!berths) return UNLOADING_BENCHMARK + ' · No open berths';
+  return UNLOADING_BENCHMARK + ' · ' + fmt(load * 100, 1) + '% of capacity needed';
 }
 function setBadge(id, text, state) {
   const node = $(id);
@@ -979,8 +982,8 @@ function setBadge(id, text, state) {
   node.className = 'badge' + (state ? ' ' + state : '');
 }
 function presetOptions(select, custom = false) {
-  PRESETS.forEach((p, i) => select.add(new Option((i ? 'Scenario ' + i + ' · ' : '') + p.name, i)));
-  if (custom) select.add(new Option('Custom', '-1'));
+  PRESETS.forEach((p, i) => select.add(new Option(p.short, i)));
+  if (custom) select.add(new Option('Custom settings', '-1'));
 }
 presetOptions($('preset'), true);
 presetOptions($('compare-preset'));
@@ -988,18 +991,17 @@ presetOptions($('hist-scenario'));
 $('compare-preset').value = '1';
 
 const FIELDS = {
-  lambda: ['λ · Arrival rate (boats/h)', 'Port observation', 'λ'],
-  unload: ['Unloading mean (min)', 'Port observation', 'S'],
-  c: ['c · Unloading spaces', 'Port observation', 'c'],
-  b: ['b · Buyer stations', 'Section III', 'b'],
-  buyer: ['Buyer mean (min)', 'Observation', 'S'],
+  lambda: ['Boat arrivals per hour', 'Port observation', 'λ'],
+  c: ['Unloading berths', 'Port observation', 'c'],
+  unload: ['Average unloading time (min)', 'Port observation', 'S'],
+  b: ['Buyer stations', 'Section III', 'b'],
+  buyer: ['Average time per sale (min)', 'Observation', 'S'],
+  behavior: ['What boats do after unloading', 'Observation', 'W'],
   distribution: ['Service distribution', 'Observation/fit', 'S'],
   cv: ['Unloading coefficient of variation', 'App assumption', 'S'],
   buyerCV: ['Buyer coefficient of variation', 'App assumption', 'S'],
-  behavior: ['Post-unloading behavior', 'Observation', 'W'],
-  hours: ['T · Horizon (hours)', 'Section II-F', 'T'],
-  reps: ['r · Replications', 'Section II-F', 'r'],
-  seed: ['Base seed', 'App setting', 'r']
+  hours: ['Length of each day (hours)', 'Section II-F', 'T'],
+  reps: ['Days per scenario', 'Section II-F', 'r']
 };
 const SYMBOLS = {
   'λ': ['Mean boat arrival rate in boats per hour', 'arrival'],
@@ -1041,7 +1043,9 @@ for (const [key, [name, source, symbol]] of Object.entries(FIELDS)) {
   info.title = SYMBOLS[symbol][0];
   info.setAttribute('aria-label', name + ' definition');
   info.addEventListener('click', () => parameterMessage(SYMBOLS[symbol][0]));
-  heading.append(headingLabel, info, element('small', source));
+  const advanced = ['distribution', 'cv', 'buyerCV', 'hours', 'reps'].includes(key);
+  heading.append(headingLabel);
+  if (advanced) heading.append(info, element('small', source));
   group.append(heading);
   let input;
   let slider;
@@ -1051,14 +1055,12 @@ for (const [key, [name, source, symbol]] of Object.entries(FIELDS)) {
     input.type = 'number';
     Object.assign(input, { min, max, step });
     const row = element('div', undefined, 'range-row');
-    if (key !== 'seed') {
-      slider = element('input');
-      slider.type = 'range';
-      Object.assign(slider, { min, max, step });
-      slider.setAttribute('aria-label', name + ' slider');
-      slider.addEventListener('input', () => setParam(key, Number(slider.value)));
-      row.append(slider);
-    }
+    slider = element('input');
+    slider.type = 'range';
+    Object.assign(slider, { min, max, step });
+    slider.setAttribute('aria-label', name + ' slider');
+    slider.addEventListener('input', () => setParam(key, Number(slider.value)));
+    row.append(slider);
     row.append(input);
     input.addEventListener('input', () => {
       if (input.value !== '' && input.checkValidity()) setParam(key, Number(input.value));
@@ -1068,14 +1070,16 @@ for (const [key, [name, source, symbol]] of Object.entries(FIELDS)) {
     group.append(row);
   } else {
     input = element('select');
-    const values = key === 'distribution' ? ['Lognormal', 'Exponential', 'Deterministic'] : ['Depart', 'Remain'];
-    for (const value of values) input.add(new Option(value, value.toLowerCase()));
+    const values = key === 'distribution' ?
+      [['Lognormal', 'lognormal'], ['Exponential', 'exponential'], ['Fixed service time', 'deterministic']] :
+      [['Depart after unloading', 'depart'], ['Remain at berth until sale', 'remain']];
+    for (const [label, value] of values) input.add(new Option(label, value));
     input.addEventListener('change', () => setParam(key, input.value));
     group.append(input);
   }
   input.id = 'param-' + key;
   inputByKey.set(key, { input, slider });
-  $('parameter-fields').append(group);
+  $(advanced ? 'advanced-parameter-fields' : 'parameter-fields').append(group);
 }
 
 function updateSpeed(value) {
@@ -1096,16 +1100,16 @@ function updateParams() {
   $('preset').value = mode;
   $('preset').options[$('preset').options.length - 1].disabled = paperMode;
   $('live-seed').value = params.seed;
-  $('rep-slider').value = Math.max(5, params.reps);
+  $('rep-slider').value = params.reps;
   setText('rep-value', params.reps);
+  if (!busyJob && !repResults) setText('batch-status', 'Compare ' + params.reps + ' simulated days per scenario.');
   $('live-seed').disabled = $('new-seed').disabled = $('rep-slider').disabled = paperMode;
   $('paper-mode').setAttribute('aria-pressed', String(paperMode));
   $('parameters').classList.toggle('paper-highlight', paperMode);
   $('published').classList.toggle('paper-highlight', paperMode);
   $('parameter-drawer').classList.toggle('paper-highlight', paperMode);
   document.querySelector('.source-data').classList.toggle('paper-highlight', paperMode);
-  setText('live-name', mode < 0 ? 'Custom' : PRESETS[mode].name);
-  setText('live-origin', paperMode ? 'Table II · Sections II-F / III · Table III' : mode < 0 ? 'Live what-if' : PRESETS[mode].note);
+  setText('scenario-description', mode < 0 ? 'Using the values in Simulation settings.' : SCENARIO_GUIDE[mode]);
   $('add-berth').disabled = paperMode || sim.done || params.c >= RANGE.c[1];
   $('remove-berth').disabled = paperMode || sim.done || params.c <= 1;
   $('add-buyer').disabled = paperMode || sim.done || params.b >= RANGE.b[1];
@@ -1119,11 +1123,12 @@ function updateBenchmarks() {
   const mu = 60 / params.unload;
   const a = erlang(params.lambda, mu, sim.openBerths);
   const load = sim.openBuyers ? params.lambda * params.buyer / (60 * sim.openBuyers) : Infinity;
-  const ratio = Number.isFinite(load) ? fmt(load, 3) : '∞';
-  setText('derived', 'µ ' + fmt(mu, 3) + ' boats/h/server · ρ ' + (Number.isFinite(a.rho) ? fmt(a.rho, 3) : '∞') +
-    ' · ' + calibrationText(a, sim.openBerths));
-  setText('buyer-load', 'Buyer load · ' + ratio + (load >= 1 ? ' · at or above capacity' : load >= .8 ? ' · near capacity' : ' · below capacity'));
-  setText('unload-load', 'Unloading · ' + calibrationText(a, sim.openBerths));
+  const benchmark = unloadingBenchmarkText(a.rho, sim.openBerths);
+  const remain = params.behavior === 'remain';
+  $('remain-help').hidden = !remain;
+  setText('derived', benchmark);
+  setText('buyer-load', sim.openBuyers ? 'Buyer stations · ' + fmt(load * 100, 1) + '% of capacity needed' : 'Buyer stations · No open stations');
+  setText('unload-load', benchmark + (remain ? '. In Remain mode, berths also stay occupied until the catch is sold.' : ''));
   $('buyer-load').className = 'subtle ' + (load >= .8 ? 'worst' : 'best');
   $('unload-load').className = 'subtle ' + (a.rho >= .8 ? 'worst' : 'best');
   if (document.activeElement?.id?.startsWith('calc-')) return;
@@ -1146,7 +1151,7 @@ function setParam(key, value) {
   }
   if (key === 'seed') parameterMessage('Seed changed. A new replication is ready.');
   else if (previousTime > 0 && key !== 'reps' && !sim.done) parameterMessage('Updated at ' + clockText(previousTime) + '. Active services retain their scheduled durations.');
-  else parameterMessage('Changes apply from the current clock. Active services keep their scheduled durations.');
+  else parameterMessage('Changes take effect as the simulation runs. Work already in progress finishes as scheduled.');
   updateParams();
   updateHUD(true);
 }
@@ -1155,7 +1160,10 @@ function choosePreset(index, jumpToLive = false) {
   mode = index;
   params = preset(index, paperMode ? {} : { seed: params.seed, reps: params.reps, hours: BASE.hours });
   resetSimulation();
-  if (jumpToLive) $('live').scrollIntoView({ block: 'start' });
+  if (jumpToLive) {
+    $('live').scrollIntoView({ block: 'start' });
+    $('play').focus({ preventScroll: true });
+  }
 }
 
 function setupCompare() {
@@ -1259,10 +1267,10 @@ function mapPointer(event, index, activate) {
   const { kind, target } = area;
   if (activate) {
     if (kind === 'boat') selectBoat(target, port, true);
-    else if (!index && kind !== 'anchorage') toggleResource(kind, target.id - 1);
+    else if (!index && kind !== 'anchorage' && $('port-tools').open) toggleResource(kind, target.id - 1);
     return;
   }
-  canvas.style.cursor = kind === 'boat' || !index && kind !== 'anchorage' && !paperMode ? 'pointer' : '';
+  canvas.style.cursor = kind === 'boat' || !index && kind !== 'anchorage' && !paperMode && $('port-tools').open ? 'pointer' : '';
   const waiting = port.queue.length;
   tooltip.textContent = kind === 'boat' ? 'Boat B' + target.id + ' · ' + target.state + ' / ' + target.catchState :
     kind === 'anchorage' ? 'Anchorage · FCFS\nWaiting ' + waiting + ' · Max queue ' + port.maxQueue +
@@ -1273,7 +1281,7 @@ function mapPointer(event, index, activate) {
   tooltip.style.top = Math.max(0, event.clientY - board.top - tooltip.offsetHeight - 10) + 'px';
 }
 for (const [index, canvas] of [$('port'), $('port-b')].entries()) {
-  canvas.addEventListener('pointermove', e => mapPointer(e, index, false));
+  canvas.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') mapPointer(e, index, false); });
   canvas.addEventListener('click', e => mapPointer(e, index, true));
   canvas.addEventListener('pointerleave', () => { $('map-tip').hidden = true; });
 }
@@ -1329,10 +1337,9 @@ function updateHUD(force = false) {
   setText('completed', sim.sales);
   setText('running-wait', sim.waitCount ? fmt(sim.waitSum / sim.waitCount, 1) + 'm' : '—');
   setText('running-rho', portAverage === null ? '—' : fmt(portAverage * 100, 1) + '%');
-  const status = jumping ? '» Advancing' : sim.done ? '✓ Finished' : playing ? '▶ Running' : sim.t || sim.arrived ? 'Ⅱ Paused' : '○ Ready';
+  const status = jumping ? 'Finishing day' : sim.done ? 'Day complete' : playing ? 'Running' : sim.t || sim.arrived ? 'Paused' : 'Ready';
   setBadge('run-status', status, playing || sim.done ? 'stable' : '');
-  $('pause').disabled = !playing && !jumping;
-  $('play').disabled = playing || jumping || sim.done;
+  setText('play', playing || jumping ? 'Ⅱ Pause' : sim.done ? '↻ Play again' : '▶ Play');
   $('step').disabled = jumping || sim.done;
   $('jump').disabled = jumping || sim.done;
   if (force || boatOptions < sim.arrived && $('boat-select').closest('details').open) {
@@ -1355,9 +1362,14 @@ function stopPlayback() {
   updateHUD(true);
 }
 function beginPlayback() {
-  if (sim.done || jumping) return;
+  if (jumping) return;
+  if (sim.done) resetSimulation();
   playing = true;
   updateHUD(true);
+}
+function togglePlayback() {
+  if (playing || jumping) stopPlayback();
+  else beginPlayback();
 }
 function processThrough(port, until, limit) {
   let count = 0;
@@ -1429,22 +1441,22 @@ $('boat-select').addEventListener('change', e => {
 $('boat-select').closest('details').addEventListener('toggle', () => updateHUD(true));
 $('close-entity').addEventListener('click', () => { clearSelection(); updateHUD(); });
 $('speed').addEventListener('input', e => updateSpeed(e.target.value));
-$('play').addEventListener('click', beginPlayback);
-$('pause').addEventListener('click', stopPlayback);
+$('play').addEventListener('click', togglePlayback);
 $('step').addEventListener('click', stepForward);
 $('reset').addEventListener('click', resetSimulation);
 $('jump').addEventListener('click', jumpToEnd);
-$('hero-run').addEventListener('click', () => {
-  if (sim.done) resetSimulation();
-  beginPlayback();
-});
+$('hero-run').addEventListener('click', beginPlayback);
 $('new-seed').addEventListener('click', () => setParam('seed', crypto.getRandomValues(new Uint32Array(1))[0]));
 $('live-seed').addEventListener('change', e => {
   if (e.target.value && e.target.checkValidity()) setParam('seed', Number(e.target.value));
   else e.target.value = params.seed;
 });
 $('rep-slider').addEventListener('input', e => setParam('reps', Number(e.target.value)));
-$('preset').addEventListener('change', e => choosePreset(Number(e.target.value)));
+$('preset').addEventListener('change', e => {
+  const index = Number(e.target.value);
+  choosePreset(index);
+  if (index === -1) $('parameter-drawer').showModal();
+});
 $('baseline-reset').addEventListener('click', () => {
   params = { ...BASE };
   mode = 0;
@@ -1457,34 +1469,27 @@ $('paper-mode').addEventListener('click', () => {
     choosePreset(Math.max(0, mode));
   } else updateParams();
 });
-function showParameters(open) {
-  $('parameter-drawer').hidden = !open;
-  $('parameters').setAttribute('aria-expanded', String(open));
-  (open ? $('close-parameters') : $('parameters')).focus({ preventScroll: true });
-}
-$('parameters').addEventListener('click', () => showParameters($('parameter-drawer').hidden));
-$('close-parameters').addEventListener('click', () => showParameters(false));
+$('parameters').addEventListener('click', () => $('parameter-drawer').showModal());
+$('close-parameters').addEventListener('click', () => $('parameter-drawer').close());
 $('shortcuts').addEventListener('click', () => $('help-dialog').showModal());
 document.addEventListener('keydown', e => {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || cookieModal.open || $('help-dialog').open ||
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') ||
       e.target.closest('input, select, textarea, [contenteditable="true"]')) return;
-  if (e.key === 'Escape' && !$('parameter-drawer').hidden) { showParameters(false); return; }
-  if (e.key === ' ' && !e.target.closest('button, a, summary')) { e.preventDefault(); playing ? stopPlayback() : beginPlayback(); }
+  if (e.key === ' ' && e.target.closest('#live') && !e.target.closest('button, a, summary')) {
+    e.preventDefault();
+    togglePlayback();
+  }
   if (e.key.toLowerCase() === 'n') stepForward();
   if (e.key.toLowerCase() === 'r') resetSimulation();
   if (e.key.toLowerCase() === 't') flipTheme();
   if (e.key === '?') $('help-dialog').showModal();
-  if (e.key.startsWith('Arrow') && !e.target.closest('canvas, button')) {
-    e.preventDefault();
-    updateSpeed(Number($('speed').value) + (['ArrowUp', 'ArrowRight'].includes(e.key) ? 10 : -10));
-  }
 });
 
-$('fullscreen').addEventListener('click', async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await $('arena').requestFullscreen();
-  } catch { setText('live-announcement', 'Fullscreen is unavailable in this browser.'); }
+$('fullscreen').addEventListener('click', () => {
+  const enlarged = $('arena').classList.toggle('map-expanded');
+  $('fullscreen').setAttribute('aria-expanded', String(enlarged));
+  setText('fullscreen', enlarged ? 'Shrink map' : 'Expand map');
+  $('arena').scrollIntoView({ block: 'nearest' });
 });
 function download(file, blob) {
   const url = URL.createObjectURL(blob);
@@ -1523,13 +1528,18 @@ $('trace-export').addEventListener('click', () => downloadCSV('mercedes-event-tr
 for (const type of EVENTS) $('event-filter').add(new Option(type, type));
 $('event-filter').addEventListener('change', () => { traceDirty = true; renderTrace(); });
 $('boat-filter').addEventListener('input', () => { traceDirty = true; renderTrace(); });
-$('trace-float').addEventListener('click', () => {
+function setTraceFloating(floating) {
   const panel = $('trace-panel');
-  const floating = panel.classList.toggle('floating');
+  panel.classList.toggle('floating', floating);
   $('trace-float').setAttribute('aria-pressed', String(floating));
   setText('trace-float', floating ? 'Dock' : 'Undock');
   for (const prop of ['left', 'top', 'width', 'height', 'right', 'bottom']) panel.style.removeProperty(prop);
+}
+$('trace-float').addEventListener('click', () => setTraceFloating(!$('trace-panel').classList.contains('floating')));
+$('live-history').addEventListener('toggle', () => {
+  if (!$('live-history').open) setTraceFloating(false);
 });
+matchMedia('(max-width: 740px)').addEventListener('change', e => { if (e.matches) setTraceFloating(false); });
 let drag = null;
 $('trace-grip').addEventListener('pointerdown', e => {
   if (e.target.closest('button') || !$('trace-panel').classList.contains('floating')) return;
@@ -1541,7 +1551,7 @@ $('trace-grip').addEventListener('pointermove', e => {
   if (!drag) return;
   const panel = $('trace-panel');
   panel.style.left = clamp(e.clientX - drag.x, 0, Math.max(0, innerWidth - panel.offsetWidth)) + 'px';
-  panel.style.top = clamp(e.clientY - drag.y, 0, Math.max(0, innerHeight - 60)) + 'px';
+  panel.style.top = clamp(e.clientY - drag.y, 0, Math.max(0, innerHeight - panel.offsetHeight)) + 'px';
   panel.style.right = panel.style.bottom = 'auto';
 });
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) $('trace-grip').addEventListener(name, () => { drag = null; });
@@ -1803,10 +1813,30 @@ for (const canvas of all('canvas.chart')) {
 for (const [index, p] of PRESETS.entries()) {
   const button = element('button', undefined, 'preset-card');
   button.type = 'button';
-  button.append(element('span', index ? 'Scenario ' + index : 'Table II', 'eyebrow'),
-    element('strong', p.name), element('small', p.note.split(' · ').at(-1)));
+  button.append(element('strong', p.short), element('small', SCENARIO_GUIDE[index]));
+  const metrics = element('span', undefined, 'scenario-metrics');
+  metrics.hidden = true;
+  button.append(metrics);
   button.addEventListener('click', () => choosePreset(index, true));
+  button.title = 'Open ' + p.name + ' in the live simulator';
   $('scenario-cards').append(button);
+}
+
+function showScenarioAverages() {
+  const measures = [
+    ['wq', 'Wait to unload', ' min'],
+    ['buyerWait', 'Wait for a buyer', ' min'],
+    ['x', 'Catches sold per hour', '']
+  ];
+  for (const [index, row] of all('.scenario-metrics').entries()) {
+    row.replaceChildren(...measures.map(([key, label, unit]) => {
+      const value = repResults[index].summary[key].mean;
+      const metric = element('span', undefined, 'scenario-metric');
+      metric.append(element('span', label), element('b', value === null ? '—' : fmt(value, 1) + unit));
+      return metric;
+    }));
+    row.hidden = false;
+  }
 }
 
 function executeJob(job, update, fallback) {
@@ -1882,6 +1912,7 @@ $('run-batch').addEventListener('click', async () => {
   const progress = $('batch-progress');
   progress.max = p.reps * PRESETS.length;
   progress.value = 0;
+  progress.hidden = false;
   liveWaitSamples = PRESETS.map(() => []);
   const precisionCard = $('chart-ci').closest('article');
   const cards = all('#batch-charts > article');
@@ -1890,29 +1921,32 @@ $('run-batch').addEventListener('click', async () => {
     for (const card of cards) card.hidden = card !== precisionCard;
   }
   drawPrecision();
-  setText('batch-status', 'Running four presets at T = ' + p.hours + ' h…');
+  setText('batch-status', 'Running four scenarios…');
   try {
     const groups = await executeJob({ type: 'batch', params: p }, (i, rep, wait) => {
       progress.value = i * p.reps + rep;
       liveWaitSamples[i][rep - 1] = wait;
       if (performance.now() - lastMessage > 100 || rep === p.reps) {
         lastMessage = performance.now();
-        setText('batch-status', PRESETS[i].name + ' · replication ' + rep + ' / ' + p.reps + (fallback ? ' · browser fallback' : ''));
+        setText('batch-status', PRESETS[i].short + ' · Day ' + rep + ' of ' + p.reps + (fallback ? ' · local processing' : ''));
         drawPrecision();
       }
     }, () => {
       fallback = true;
       setText('batch-info', 'Running in small browser batches. The worker is unavailable in this context.');
     });
-    if (!fallback) setText('batch-info', 'A larger sample generally reduces the 95% confidence interval half-width.');
+    if (!fallback) setText('batch-info', 'Running more days usually makes the estimated averages more precise.');
     repResults = groups.map(raw => ({ raw, summary: aggregate(raw) }));
     liveWaitSamples = null;
     batchInfo = p;
     resultsTable();
+    showScenarioAverages();
+    $('batch-detail').hidden = false;
     $('batch-charts').hidden = false;
     for (const card of cards) card.hidden = false;
     $('export-raw').disabled = $('export-summary').disabled = false;
-    setText('batch-status', progress.max + ' replications complete · T = ' + p.hours + ' h · base seed ' + p.seed);
+    setText('batch-status', 'Comparison complete. Cards show averages from ' + p.reps + ' simulated days per scenario.');
+    setText('batch-window', 'Each day ran for ' + p.hours + ' hours. Random seed ' + p.seed + '.');
     const start = performance.now();
     function animate(now) {
       const fraction = motion.matches ? 1 : clamp((now - start) / 390, 0, 1);
@@ -1924,7 +1958,10 @@ $('run-batch').addEventListener('click', async () => {
     setText('batch-status', 'Replications stopped: ' + error.message);
     liveWaitSamples = null;
     if (!repResults) $('batch-charts').hidden = true;
-  } finally { lockJobs(false); }
+  } finally {
+    progress.hidden = true;
+    lockJobs(false);
+  }
 });
 $('export-raw').addEventListener('click', () => {
   if (!repResults) return;
@@ -2111,7 +2148,7 @@ function drawCalculator(trustInputs = false) {
   const a = erlang(lambda, mu, c);
   gaugeTarget = a.rho;
   if (motion.matches) gaugeShown = gaugeTarget;
-  setBadge('calc-status', calibrationText(a, c), a.rho >= .8 ? 'alert' : 'stable');
+  setBadge('calc-status', unloadingBenchmarkText(a.rho, c), a.rho >= 1 ? 'alert' : '');
   const dl = $('calc-results');
   dl.replaceChildren();
   addDL(dl, [['ρ · offered load', Number.isFinite(a.rho) ? fmt(a.rho, 3) : '∞'], ['P₀ · empty', fmt(a.p0, 4)],
@@ -2141,55 +2178,28 @@ const references = [
 $('references').append(...references.map(text => element('li', text)));
 
 const TOUR = [
-  ['port', 'Follow the catch', 'Boats arrive in the anchorage, unload at the pier, then release their catch to bulungan. Click a boat or basket to inspect it.'],
-  ['play', 'Control the clock', 'Play, pause, step through scheduled events, or jump to the end of the operating window. A seed reproduces a run.'],
-  ['parameters', 'Test changes live', 'Edit the inputs in Parameters. Click a berth or station to close it to new work while its current service finishes.'],
-  ['trace-panel', 'Inspect the trace', 'Search a boat ID, filter an event type, or download the event trace for verification.'],
-  ['compare', 'Compare two runs', 'Compare two configurations on the same arrival stream. Move the divider to resize the two maps.'],
-  ['run-batch', 'Run the four scenarios', 'Create new estimates and Student-t confidence intervals. Expand Published Table III to compare with the paper.'],
-  ['verify-run', 'Verify against Erlang-C', 'Run the M/M/c check and inspect Little’s Law. The Equations section maps the symbols to the model.']
+  ['Start with the baseline', 'Choose Baseline and press Play. Boats wait at sea, unload at the pier, and send their catch to the market. Select a boat to see where it is.'],
+  ['Run at your own pace', 'Pause at any time, use Next event to advance one action, or choose Finish day to see the end. Reset starts the same day over.'],
+  ['Try a change', 'Choose an extra berth, faster unloading, or longer bidding. Open Simulation settings to change a number or keep boats at the berth until the catch is sold.'],
+  ['Compare the outcomes', 'Use Run comparison to see average waits and sales across many simulated days. Open Study details to explore the checks and formulas.']
 ];
 let tourIndex = 0;
-let tourTarget = null;
-let tourPending = false;
 function endTour() {
-  $('tour').hidden = true;
-  tourTarget?.classList.remove('tour-spot');
-  tourTarget = null;
+  $('tour').close();
 }
-dismissTour = endTour;
 function showTourStep() {
-  tourTarget?.classList.remove('tour-spot');
-  const [id, title, text] = TOUR[tourIndex];
-  tourTarget = $(id);
-  tourTarget.classList.add('tour-spot');
-  tourTarget.scrollIntoView({ block: 'center', behavior: motion.matches ? 'instant' : 'smooth' });
-  setText('tour-progress', 'Guided tour · ' + (tourIndex + 1) + '/' + TOUR.length);
+  const [title, text] = TOUR[tourIndex];
+  setText('tour-progress', 'Step ' + (tourIndex + 1) + ' of ' + TOUR.length);
   setText('tour-title', title);
   setText('tour-text', text);
   setText('tour-next', tourIndex === TOUR.length - 1 ? 'Finish' : 'Next');
   $('tour-prev').disabled = tourIndex === 0;
-  $('tour').hidden = false;
 }
 function startTour() {
-  if (!consent || cookieModal.open) {
-    tourPending = true;
-    if (!cookieModal.open) $('cookie-banner').querySelector('button')?.focus();
-    return;
-  }
   tourIndex = 0;
   showTourStep();
+  $('tour').showModal();
 }
-tourAfterConsent = () => {
-  if (cookieModal.open || $('help-dialog').open) { tourPending = true; return; }
-  startTour();
-};
-cookieModal.addEventListener('close', () => {
-  if (tourPending && consent) { tourPending = false; startTour(); }
-});
-$('help-dialog').addEventListener('close', () => {
-  if (tourPending && consent) { tourPending = false; startTour(); }
-});
 $('tour-start').addEventListener('click', startTour);
 $('tour-skip').addEventListener('click', endTour);
 $('tour-prev').addEventListener('click', () => { if (tourIndex > 0) { tourIndex--; showTourStep(); } });
@@ -2197,6 +2207,21 @@ $('tour-next').addEventListener('click', () => {
   if (tourIndex >= TOUR.length - 1) endTour();
   else { tourIndex++; showTourStep(); }
 });
+
+// Open collapsed study sections when a shared URL points inside them.
+function revealLinkedSection() {
+  const target = $(location.hash.slice(1));
+  if (!target) return;
+  let details = target.closest('details');
+  if (!details) return;
+  while (details) {
+    details.open = true;
+    details = details.parentElement.closest('details');
+  }
+  target.scrollIntoView({ block: 'start' });
+}
+window.addEventListener('hashchange', revealLinkedSection);
+revealLinkedSection();
 
 const scrollObserver = new IntersectionObserver(entries => {
   for (const entry of entries) {
@@ -2259,10 +2284,11 @@ function animationFrame(now) {
   if (now - lastDrawing > (motion.matches ? 95 : 15)) {
     lastDrawing = now;
     drawHero(now);
-    const rect = $('port').getBoundingClientRect();
-    if (rect.bottom >= 0 && rect.top < innerHeight) {
-      drawPort($('port'), sim, 0, now);
-      if (comparison) drawPort($('port-b'), comparison, 1, now);
+    const primary = $('port').getBoundingClientRect();
+    if (primary.bottom >= 0 && primary.top < innerHeight) drawPort($('port'), sim, 0, now);
+    if (comparison) {
+      const secondary = $('port-b').getBoundingClientRect();
+      if (secondary.bottom >= 0 && secondary.top < innerHeight) drawPort($('port-b'), comparison, 1, now);
     }
     const target = Number.isFinite(gaugeTarget) ? gaugeTarget : 1.25;
     if (Math.abs((gaugeShown || 0) - target) > .001) {

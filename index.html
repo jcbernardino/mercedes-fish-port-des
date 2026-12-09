@@ -22,7 +22,7 @@
     <div class="wrap top-inner">
       <a class="brand" href="#top"><img alt="" src="./mercedes-bulungan-logo-v1.png" width="34" height="34"><span>MERCEDES BULUNGAN<span class="brand-sub">FISH PORT SIMULATION</span></span></a>
       <nav aria-label="Sections">
-        <a href="#live">Live simulation</a><a href="#scenarios">Scenarios</a><a href="#verification">Verification</a><a href="#equations">Equations</a>
+        <a href="#live">Simulate</a><a href="#scenarios">Compare</a><a href="#research">Study details</a>
       </nav>
       <button class="icon-button" id="theme" type="button" title="Change color theme" aria-label="Switch to light theme">☼</button>
     </div>
@@ -33,10 +33,11 @@
         <div class="hero-copy">
           <p class="eyebrow"><span class="status-dot"></span> Camarines Norte, Philippines</p>
           <h1>Mercedes<br><em>Bulungan</em></h1>
-          <p class="study-title">Discrete-Event Simulation Model for Analyzing Congestion in Fish Catch Unloading and Buyer Transaction Processes at Mercedes Fish Port, Camarines Norte</p>
-          <p class="hero-summary">Follow the catch from banca to <i>bulungan</i>. Test how port capacity and buyer delays change the day’s queues.</p>
-          <div class="actions"><a class="button primary" href="#live" id="hero-run">▶ &nbsp; Run Live Simulation</a><a class="button" href="#scenarios">View Scenario Results &nbsp; ↗</a></div>
-          <p class="byline">Kyle Brendan I. Era · Jay Clifford Bernardino · Russel Dan E. Garfin<br>University of Camarines Norte</p>
+          <p class="hero-summary">Follow fishing boats through unloading and <i>bulungan</i>, the market’s whispered bidding. See what happens when a berth is added or buyers take longer.</p>
+          <div class="actions">
+            <a class="button primary" href="#live" id="hero-run">▶ Start simulation</a>
+            <button id="tour-start" type="button" aria-haspopup="dialog">How to use</button>
+          </div>
         </div>
         <figure class="hero-map">
           <canvas id="hero-chart" aria-label="Illustrated harbor schematic showing the inbound route, berths and market"></canvas>
@@ -44,98 +45,133 @@
         </figure>
       </div>
     </section>
-    <section class="wrap section" id="problem">
-      <div class="section-title problem-title">
-        <div><p class="eyebrow">Problem and objective</p><h2>From landing to sale</h2></div>
-        <p>When bancas arrive faster than berths can unload them, the catch reaches market later. The model measures this delay and tests how unloading capacity and whispered bidding affect congestion.</p>
-      </div>
-      <div class="stats" id="study-stats">
-        <article><span class="metric-label">Arrival rate · Table II</span><strong data-count="6" data-decimals="1">6.0</strong><span>boats per hour</span></article>
-        <article><span class="metric-label">Unloading spaces · Table II</span><strong data-count="3" data-decimals="0">3</strong><span>parallel berths</span></article>
-        <article><span class="metric-label">Buyer load · Equation (2)</span><strong data-count="100" data-decimals="0" data-suffix="%">100%</strong><span>theoretical load at two stations</span></article>
-      </div>
-    </section>
     <section class="wrap section" id="live">
       <div class="section-title">
-        <div><p class="eyebrow">Live simulation</p><h2>Harbor operations</h2></div>
-        <div class="actions"><button id="paper-mode" aria-pressed="false" type="button">Paper mode</button><button id="parameters" type="button" aria-controls="parameter-drawer" aria-expanded="false">⚙ &nbsp; Parameters</button></div>
+        <div><h2>Run the harbor</h2><p class="section-description">Choose a scenario, then press Play. Select a boat on the map to see its progress.</p></div>
       </div>
       <div class="panel simulation">
         <div class="port-toolbar">
-          <div><span id="run-status" class="badge">○ Ready</span><strong id="live-name">Baseline</strong><small id="live-origin">Table II · illustrative baseline</small></div>
-          <div class="actions"><button id="heat" type="button" aria-pressed="false">Congestion heat</button><button id="compare" type="button" aria-pressed="false">Compare</button><button id="shortcuts" type="button" class="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button></div>
+          <label class="scenario-field">Scenario <select id="preset"></select></label>
+          <div class="actions">
+            <button id="parameters" type="button" aria-haspopup="dialog" aria-controls="parameter-drawer">Simulation settings</button>
+            <span id="run-status" class="badge">Ready</span>
+          </div>
+        </div>
+        <p id="scenario-description" class="scenario-description"></p>
+        <div class="controls">
+          <div class="actions transport">
+            <button class="primary" id="play" type="button">▶ Play</button>
+            <button id="step" type="button">Next event</button>
+            <button id="jump" type="button">Finish day</button>
+            <button id="reset" type="button">Reset</button>
+          </div>
+          <label class="speed">Speed <input id="speed" type="range" min="1" max="600" value="25"><output id="speed-value" for="speed">25×</output></label>
         </div>
         <div class="hud" aria-label="Live simulation measures">
-          <div><span>Clock</span><strong id="clock">00:00</strong></div><div><span>Arrived</span><strong id="arrived">0</strong></div>
-          <div><span>Boat queue</span><strong id="queued">0</strong></div><div><span>Busy berths</span><strong id="busy">0/3</strong></div>
-          <div><span>Buyer queue</span><strong id="buyer-queued">0</strong></div><div><span>Sold</span><strong id="completed">0</strong></div>
-          <div><span>Avg. wait</span><strong id="running-wait">—</strong></div><div><span>Utilization</span><strong id="running-rho">—</strong></div>
+          <div><span>Elapsed time</span><strong id="clock">00:00</strong></div>
+          <div><span>Boats waiting</span><strong id="queued">0</strong></div>
+          <div><span>Berths busy</span><strong id="busy">0/3</strong></div>
+          <div><span>Catches waiting to sell</span><strong id="buyer-queued">0</strong></div>
+          <div><span>Catches sold</span><strong id="completed">0</strong></div>
+          <div><span>Average boat wait</span><strong id="running-wait">—</strong></div>
         </div>
         <div id="arena">
           <div id="comparison-tools" class="comparison-tools" hidden>
             <label>Compare with <select id="compare-preset"></select></label>
-            <label>Split <input id="split-range" type="range" min="25" max="75" value="50"></label>
+            <label class="split-control">Map split <input id="split-range" type="range" min="25" max="75" value="50"></label>
           </div>
           <div id="scenes">
             <div class="scene primary-scene">
-              <canvas id="port" tabindex="0" aria-label="Live harbor map. Use the resource controls and entity selector below for keyboard inspection."></canvas>
-              <div class="map-overlay" id="map-tools">
-                <div><span>PIER</span><button type="button" id="remove-berth" title="Remove berth" aria-label="Remove berth">−</button><button type="button" id="add-berth" title="Add berth" aria-label="Add berth">+</button></div>
-                <div><span>BULUNGAN</span><button type="button" id="remove-buyer" title="Remove buyer station" aria-label="Remove buyer station">−</button><button type="button" id="add-buyer" title="Add buyer station" aria-label="Add buyer station">+</button></div>
-              </div>
+              <canvas id="port" tabindex="0" aria-label="Live harbor map. Open More simulation tools to select a boat using the keyboard."></canvas>
             </div>
             <div id="divider" role="separator" aria-orientation="vertical" aria-label="Drag to resize comparison" hidden></div>
             <div class="scene compare-scene" id="compare-scene" hidden><canvas id="port-b" tabindex="0" aria-label="Comparison harbor map"></canvas></div>
           </div>
           <div class="canvas-tip" id="map-tip" hidden></div>
-          <aside class="entity-card" id="entity-card" aria-label="Selected boat and catch" hidden><button id="close-entity" class="icon-button" aria-label="Close entity details" type="button">×</button><div id="entity-details"></div></aside>
           <div class="map-footer">
             <div class="legend" aria-label="Boat state legend"><span><i></i>Arriving</span><span><i class="waiting"></i>Waiting</span><span><i class="unload"></i>Unloading</span><span><i class="blocked"></i>Blocked</span><span><i class="departed"></i>Departing</span></div>
-            <div class="actions"><button id="screenshot" type="button">↓ PNG</button><button id="fullscreen" type="button" aria-label="Toggle fullscreen">⛶</button></div>
+            <div class="actions"><button id="screenshot" type="button">Save map</button><button id="fullscreen" type="button" aria-expanded="false" aria-controls="arena">Expand map</button></div>
           </div>
         </div>
-        <div class="controls">
-          <div class="actions transport">
-            <button class="primary" id="play" type="button">▶ Play</button><button id="pause" type="button">Ⅱ Pause</button><button id="step" type="button">→ Next event</button><button id="reset" type="button">↺ Reset</button><button id="jump" type="button">Jump to end</button>
+        <aside class="entity-card" id="entity-card" aria-label="Selected boat and catch" hidden><button id="close-entity" class="icon-button" aria-label="Close entity details" type="button">×</button><div id="entity-details"></div></aside>
+        <details class="resources disclosure" id="port-tools">
+          <summary>More simulation tools</summary>
+          <div class="disclosure-body">
+            <div class="actions">
+              <button id="compare" type="button" aria-pressed="false" aria-controls="comparison-tools">Compare live maps</button>
+              <button id="heat" type="button" aria-pressed="false">Highlight queues</button>
+              <button id="shortcuts" type="button" aria-haspopup="dialog">Keyboard shortcuts</button>
+            </div>
+            <div class="actions resource-actions">
+              <label>Boat or catch <select id="boat-select"><option value="">Select a boat</option></select></label>
+              <label>Berth or station <select id="resource-select"></select></label>
+              <button id="toggle-resource" type="button">Close or reopen</button>
+            </div>
+            <p id="resource-status" class="subtle"></p>
+            <div class="capacity-tools" id="map-tools">
+              <div><span>Unloading berths</span><button type="button" id="remove-berth" aria-label="Remove berth">−</button><button type="button" id="add-berth" aria-label="Add berth">+</button></div>
+              <div><span>Buyer stations</span><button type="button" id="remove-buyer" aria-label="Remove buyer station">−</button><button type="button" id="add-buyer" aria-label="Add buyer station">+</button></div>
+            </div>
           </div>
-          <label class="speed">Speed <input id="speed" type="range" min="1" max="600" value="25"><output id="speed-value" for="speed">25×</output></label>
-          <div class="actions seed-controls"><label for="live-seed">Seed</label><input id="live-seed" type="number" min="0" max="4294967295" step="1" inputmode="numeric"><button id="new-seed" type="button">New random seed</button></div>
-        </div>
-        <details class="resources"><summary>Inspect boats and manage resources</summary><div class="actions"><label>Boat or catch <select id="boat-select"><option value="">Select a boat</option></select></label><label>Resource <select id="resource-select"></select></label><button id="toggle-resource" type="button">Close or reopen</button><p id="resource-status" class="subtle"></p></div></details>
+        </details>
       </div>
       <p class="sr-only" aria-live="polite" id="live-announcement"></p>
-      <div class="live-details">
-        <article class="panel chart-shell">
-          <header><div><p class="eyebrow">Operating window</p><h3>Queue &amp; utilization</h3></div><div class="actions chart-legend"><button id="queue-series" type="button" aria-pressed="true"><i class="blocked"></i> Queue</button><button id="rho-series" type="button" aria-pressed="true"><i></i> Utilization</button></div></header>
-          <canvas class="chart" id="live-chart" tabindex="0" aria-label="Step chart of boat queue length and fraction of berths occupied over time"></canvas>
-          <div id="change-log" class="subtle chart-note">Live changes are marked on the chart.</div>
-        </article>
-        <article class="panel trace-panel" id="trace-panel">
-          <header id="trace-grip"><div><p class="eyebrow">Verification trace</p><h3>Event trace</h3></div><button id="trace-float" type="button" aria-pressed="false">Undock</button></header>
-          <div class="trace-tools">
-            <label class="sr-only" for="event-filter">Event type</label><select id="event-filter"><option value="">All events</option></select>
-            <label class="sr-only" for="boat-filter">Filter by boat ID</label><input id="boat-filter" type="search" placeholder="Boat ID">
-            <button id="trace-export" type="button">↓ CSV</button>
+      <details class="panel disclosure" id="live-history">
+        <summary>Run history and event log</summary>
+        <div class="disclosure-body">
+          <p class="history-stats"><span>Boats arrived <strong id="arrived">0</strong></span><span>Time berths were busy <strong id="running-rho">—</strong></span></p>
+          <div class="live-details">
+            <article class="panel chart-shell">
+              <header><div><p class="eyebrow">Operating window</p><h3>Waiting boats and berth use</h3></div><div class="actions chart-legend"><button id="queue-series" type="button" aria-pressed="true"><i class="blocked"></i> Queue</button><button id="rho-series" type="button" aria-pressed="true"><i></i> Berth use</button></div></header>
+              <canvas class="chart" id="live-chart" tabindex="0" aria-label="Step chart of boat queue length and fraction of berths occupied over time"></canvas>
+              <div id="change-log" class="subtle chart-note">Live changes are marked on the chart.</div>
+            </article>
+            <article class="panel trace-panel" id="trace-panel">
+              <header id="trace-grip"><div><h3>Event log</h3></div><button id="trace-float" type="button" aria-pressed="false">Undock</button></header>
+              <div class="trace-tools">
+                <label class="sr-only" for="event-filter">Event type</label><select id="event-filter"><option value="">All events</option></select>
+                <label class="sr-only" for="boat-filter">Filter by boat ID</label><input id="boat-filter" type="search" placeholder="Boat ID">
+                <button id="trace-export" type="button">↓ CSV</button>
+              </div>
+              <div class="trace-scroll" id="trace-scroll"><table><thead><tr><th>Time</th><th>Event</th><th>Boat</th><th>Details</th></tr></thead><tbody id="trace-rows"></tbody></table></div>
+              <p id="trace-note" class="subtle chart-note"></p>
+            </article>
           </div>
-          <div class="trace-scroll" id="trace-scroll"><table><thead><tr><th>Time</th><th>Event</th><th>Boat</th><th>Details</th></tr></thead><tbody id="trace-rows"></tbody></table></div>
-          <p id="trace-note" class="subtle chart-note"></p>
-        </article>
-      </div>
+        </div>
+      </details>
     </section>
     <section class="wrap section" id="scenarios">
-      <div class="section-title"><div><p class="eyebrow">Scenario analysis · Table III</p><h2>Compare operating scenarios</h2></div><p>Compare the paper’s published estimates with new runs. All four scenarios share an arrival stream within each replication.</p></div>
-      <div class="preset-grid" id="scenario-cards"></div>
+      <div class="section-title"><div><h2>Compare scenarios</h2><p class="section-description">Run the four study scenarios and see how each one changes the wait to unload, the wait to sell, and the number of catches sold.</p></div></div>
       <div class="panel experiment">
-        <div class="experiment-toolbar">
-          <div class="actions"><button class="primary" id="run-batch" type="button">▶ Run Replications</button><label class="speed">Replications <input id="rep-slider" type="range" min="5" max="200" value="30"><output id="rep-value" for="rep-slider">30</output></label></div>
-          <div class="actions"><button id="export-raw" type="button" disabled>↓ Raw CSV</button><button id="export-summary" type="button" disabled>↓ Summary CSV</button></div>
-        </div>
-        <p class="subtle" id="batch-info">A larger sample generally reduces the 95% confidence interval half-width.</p>
-        <progress id="batch-progress" max="120" value="0" aria-label="Replication progress"></progress>
-        <p id="batch-status" class="subtle" role="status">Ready to run four scenarios.</p>
-        <div class="table-scroll"><table id="results"><caption>Simulation results · mean ± 95% CI half-width</caption><thead><tr><th scope="col">Scenario</th><th scope="col">W̄q (min)</th><th scope="col">L̄q (boats)</th><th scope="col">ρ</th><th scope="col">W̄ (min)</th><th scope="col">X (boats/h)</th><th scope="col">Buyer wait (min)</th></tr></thead><tbody id="result-rows"><tr><td colspan="7">Run replications to generate estimates.</td></tr></tbody></table></div>
-        <p class="subtle footnote">Illustrative simulation outputs based on baseline parameterization (T = 12 h operating window).</p>
-        <details id="published"><summary>Published Table III and buyer waits from Section III</summary>
+        <button class="primary" id="run-batch" type="button">▶ Run comparison</button>
+        <p class="subtle" id="batch-status" role="status">Compare 30 simulated days per scenario with the default settings.</p>
+        <progress id="batch-progress" max="120" value="0" aria-label="Simulated days completed" hidden></progress>
+        <div class="preset-grid" id="scenario-cards"></div>
+        <details id="batch-settings" class="disclosure">
+          <summary>Comparison settings and downloads</summary>
+          <div class="disclosure-body">
+            <label class="speed">Days per scenario <input id="rep-slider" type="range" min="2" max="200" value="30"><output id="rep-value" for="rep-slider">30</output></label>
+            <p class="subtle" id="batch-info">Running more days usually makes the estimated averages more precise.</p>
+            <div class="actions"><button id="export-raw" type="button" disabled>Download each run (CSV)</button><button id="export-summary" type="button" disabled>Download summary (CSV)</button></div>
+          </div>
+        </details>
+        <details id="batch-detail" class="disclosure" hidden>
+          <summary>Detailed results and charts</summary>
+          <div class="disclosure-body">
+            <p class="subtle">Each result shows its average and the margin of the 95% confidence interval.</p>
+            <div class="table-scroll"><table id="results"><caption>Simulation results by scenario</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Boat wait (min)</th><th scope="col">Boats waiting</th><th scope="col">Berth use (ρ)</th><th scope="col">Arrival to sale (min)</th><th scope="col">Sales per hour</th><th scope="col">Buyer wait (min)</th></tr></thead><tbody id="result-rows"></tbody></table></div>
+            <p class="subtle footnote" id="batch-window"></p>
+            <div class="chart-grid" id="batch-charts" hidden>
+              <article class="panel chart-shell"><header><h3>Unloading wait</h3><span class="subtle">Minutes · 95% CI</span></header><canvas class="chart" id="chart-wq" tabindex="0"></canvas></article>
+              <article class="panel chart-shell"><header><h3>Unloading utilization</h3><span class="subtle">Fraction busy</span></header><canvas class="chart" id="chart-rho" tabindex="0"></canvas></article>
+              <article class="panel chart-shell"><header><h3>Time from arrival to sale</h3><span class="subtle">Minutes</span></header><div class="actions chart-legend" id="parts-legend"></div><canvas class="chart" id="chart-parts" tabindex="0"></canvas></article>
+              <article class="panel chart-shell"><header><h3>Completed throughput</h3><span class="subtle">Boats/h · 95% CI</span></header><canvas class="chart" id="chart-x" tabindex="0"></canvas></article>
+              <article class="panel chart-shell"><header><h3>Wait distribution</h3><label><span class="sr-only">Histogram scenario</span><select id="hist-scenario"></select></label></header><canvas class="chart" id="chart-hist" tabindex="0"></canvas></article>
+              <article class="panel chart-shell"><header><h3>Confidence interval by sample size</h3><span class="subtle">Unloading wait · min</span></header><canvas class="chart" id="chart-ci" tabindex="0"></canvas></article>
+            </div>
+          </div>
+        </details>
+        <details id="published" class="disclosure"><summary>Results reported in the paper (Table III)</summary>
           <div class="table-scroll"><table><caption>Paper results · T = 12 h, r = 30</caption><thead><tr><th>Scenario</th><th>W̄q (min)</th><th>L̄q (boats)</th><th>ρ</th><th>W̄ (min)</th><th>X (boats/h)</th><th>Buyer wait (min)</th></tr></thead><tbody>
             <tr><th>Baseline (c = 3)</th><td>16.01 ± 3.96</td><td>1.73 ± 0.49</td><td>0.819 ± 0.030</td><td>93.27 ± 8.30</td><td>5.10 ± 0.15</td><td>66.94 ± 9.31</td></tr>
             <tr><th>Scen. 1 (c = 4)</th><td>3.23 ± 0.95</td><td>0.34 ± 0.11</td><td>0.612 ± 0.028</td><td>91.92 ± 9.94</td><td>5.09 ± 0.14</td><td>—</td></tr>
@@ -144,95 +180,132 @@
           </tbody></table></div>
         </details>
       </div>
-      <div class="chart-grid" id="batch-charts" hidden>
-        <article class="panel chart-shell"><header><h3>Unloading wait</h3><span class="subtle">Minutes · 95% CI</span></header><canvas class="chart" id="chart-wq" tabindex="0"></canvas></article>
-        <article class="panel chart-shell"><header><h3>Unloading utilization</h3><span class="subtle">Fraction busy</span></header><canvas class="chart" id="chart-rho" tabindex="0"></canvas></article>
-        <article class="panel chart-shell"><header><h3>Time from arrival to sale</h3><span class="subtle">Minutes</span></header><div class="actions chart-legend" id="parts-legend"></div><canvas class="chart" id="chart-parts" tabindex="0"></canvas></article>
-        <article class="panel chart-shell"><header><h3>Completed throughput</h3><span class="subtle">Boats/h · 95% CI</span></header><canvas class="chart" id="chart-x" tabindex="0"></canvas></article>
-        <article class="panel chart-shell"><header><h3>Wait distribution</h3><label><span class="sr-only">Histogram scenario</span><select id="hist-scenario"></select></label></header><canvas class="chart" id="chart-hist" tabindex="0"></canvas></article>
-        <article class="panel chart-shell"><header><h3>Confidence interval by sample size</h3><span class="subtle">Unloading wait · min</span></header><canvas class="chart" id="chart-ci" tabindex="0"></canvas></article>
-      </div>
     </section>
-    <section class="wrap section" id="verification">
-      <div class="section-title"><div><p class="eyebrow">Verification · Section II-E</p><h2>Check the model</h2></div><p>Run an exponential unloading-only M/M/c experiment using the current arrival rate, service rate and open berth count. The benchmark samples after a warm-up.</p></div>
-      <div class="verification-grid">
-        <article class="panel verify-panel">
-          <div class="actions"><button id="verify-run" class="primary" type="button">Run M/M/c check</button><span id="verify-badge" class="badge">○ Ready</span></div>
-          <p class="subtle" id="verify-status" role="status">Compare the analytical target with the simulated mean and confidence interval.</p>
-          <div class="table-scroll"><table><thead><tr><th>Measure</th><th>Analytical</th><th>Simulated</th><th>Difference</th><th>Check</th></tr></thead><tbody id="verify-rows"></tbody></table></div>
-          <p id="little-check" class="subtle">Little’s Law check available after running the benchmark.</p>
-        </article>
-        <article class="panel verify-panel">
-          <h3>Validation checklist</h3><ul class="checklist" id="checks"></ul>
-          <p class="subtle" id="buyer-load"></p><p class="subtle" id="unload-load"></p>
-          <p class="subtle">Field validation requires process observations and operating records from Mercedes Fish Port.</p>
-        </article>
-      </div>
-    </section>
-    <section class="wrap section" id="equations">
-      <div class="section-title"><div><p class="eyebrow">Model and equations</p><h2>Trace the mathematics</h2></div><p>Focus or hover a symbol to see its Table I definition and its role in the process.</p></div>
-      <div class="model-grid">
-        <article class="panel model-panel">
-          <h3>Boat and catch flow</h3>
-          <svg id="flow" viewBox="0 0 580 238" role="img" aria-labelledby="flow-title">
-            <title id="flow-title">Boats queue for unloading. Catches then queue for bulungan while boats depart or hold the berth until sale.</title>
-            <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10z"/></marker></defs>
-            <g class="flow-arrows"><path d="M131 55H157 M270 55H296 M410 55H436 M410 165H436 M270 165H296 M490 142V80"/></g>
-            <g class="flow-node" data-flow="arrival"><rect x="18" y="32" width="112" height="46" rx="8"/><text x="74" y="60">Arrival</text></g>
-            <g class="flow-node" data-flow="queue"><rect x="158" y="32" width="112" height="46" rx="8"/><text x="214" y="60">Boat queue</text></g>
-            <g class="flow-node" data-flow="unload"><rect x="297" y="32" width="112" height="46" rx="8"/><text x="353" y="60">Unload</text></g>
-            <g class="flow-node" data-flow="exit"><rect x="437" y="32" width="125" height="46" rx="8"/><text x="499" y="60">Boat departs</text></g>
-            <g class="flow-node" data-flow="market"><rect x="158" y="142" width="112" height="46" rx="8"/><text x="214" y="170">Catch ready</text></g>
-            <g class="flow-node" data-flow="market unload"><rect x="297" y="142" width="112" height="46" rx="8"/><text x="353" y="161">Buyer queue</text><text x="353" y="177">→ Bulungan</text></g>
-            <g class="flow-node" data-flow="exit market"><rect x="437" y="142" width="125" height="46" rx="8"/><text x="499" y="170">Catch sold</text></g>
-            <path class="flow-link" d="M353 78 V114 H214 V142"/>
-            <text class="flow-label" x="500" y="112">Remain</text><text class="flow-label" x="64" y="60" dy="50">Boat flow</text><text class="flow-label" x="64" y="172">Catch flow</text>
-          </svg>
-          <p id="symbol-definition" class="definition" role="status">Choose a symbol below to explore the model.</p>
-          <h3>Table I · Symbols</h3>
-          <div class="table-scroll symbols-table"><table><thead><tr><th>Symbol</th><th>Definition</th></tr></thead><tbody id="symbol-rows"></tbody></table></div>
-        </article>
-        <article class="panel model-panel" id="calculator">
-          <h3>Erlang-C calculator</h3><p class="subtle">Equations (2)–(8) · stationary unloading benchmark</p>
-          <div class="calc-inputs">
-            <label>λ · boats/h <input id="calc-lambda" type="number" min="0" max="120" step="0.1" value="6"></label>
-            <label>µ · boats/h/server <input id="calc-mu" type="number" min="0.01" max="600" step="0.01" value="2.4"></label>
-            <label>c · open berths <input id="calc-c" type="number" min="0" max="12" value="3"></label>
+    <section class="wrap section research" id="research">
+      <div class="section-title"><div><h2>Study details</h2><p class="section-description">Explore the proposal’s assumptions, how the model is checked, and the equations behind it.</p></div></div>
+      <details class="panel disclosure" id="study-overview">
+        <summary>About the study</summary>
+        <div class="disclosure-body">
+          <p class="study-title">Discrete-Event Simulation Model for Analyzing Congestion in Fish Catch Unloading and Buyer Transaction Processes at Mercedes Fish Port, Camarines Norte</p>
+          <p class="byline">Kyle Brendan I. Era · Jay Clifford Bernardino · Russel Dan E. Garfin<br>University of Camarines Norte</p>
+          <div id="problem">
+            <div class="section-title problem-title">
+              <div><h3>From landing to sale</h3></div>
+              <p>When bancas arrive faster than berths can unload them, the catch reaches market later. The model measures this delay and tests how unloading capacity and whispered bidding affect congestion.</p>
+            </div>
+            <div class="stats" id="study-stats">
+              <article><span class="metric-label">Arrival rate · Table II</span><strong data-count="6" data-decimals="1">6.0</strong><span>boats per hour</span></article>
+              <article><span class="metric-label">Unloading spaces · Table II</span><strong data-count="3" data-decimals="0">3</strong><span>parallel berths</span></article>
+              <article><span class="metric-label">Buyer load · Equation (2)</span><strong data-count="100" data-decimals="0" data-suffix="%">100%</strong><span>theoretical load at two stations</span></article>
+            </div>
           </div>
-          <canvas id="gauge" class="gauge" aria-label="Unloading load gauge with thresholds at 80 and 100 percent"></canvas>
-          <p id="calc-status" class="badge" aria-live="polite"></p>
-          <dl id="calc-results" class="calc-results"></dl>
-          <section class="source-data"><h3>Table II · Input provenance</h3>
-            <div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Value*</th><th>Source</th></tr></thead><tbody>
-              <tr><th>λ</th><td>6.0 boats/h</td><td>Port observation</td></tr><tr><th>µ</th><td>2.4 boats/h/server</td><td>Port observation</td></tr>
-              <tr><th>c</th><td>3 spaces</td><td>Port observation</td></tr><tr><th>Service distribution</th><td>Lognormal</td><td>Observation/fit</td></tr>
-              <tr><th>Buyer transaction</th><td>20 min</td><td>Observation</td></tr><tr><th>Post-unloading behavior</th><td>Depart</td><td>Observation</td></tr>
-            </tbody></table></div>
-            <p class="subtle">*Illustrative baseline pending empirical dataset replacement. Section III gives two buyer stations. Section II-F gives 12 hours and 30 replications.</p>
-          </section>
-        </article>
-      </div>
-      <div class="formula-grid" id="formula-grid"></div>
-    </section>
-    <section class="wrap section" id="conclusion">
-      <div class="section-title"><div><p class="eyebrow">Conclusion and notes</p><h2>Capacity and buyer delays</h2></div></div>
-      <div class="panel notes"><p>The paper’s illustrative runs show that adding a berth or unloading faster reduces the boat queue. Longer bulungan transactions delay sales and reduce completed throughput. When boats remain at their berths until sale, downstream delays can also extend the unloading queue.</p><p>Parameters are illustrative pending empirical data from Mercedes Fish Port. New runs use a 0.50 coefficient of variation for baseline service and 0.75 for oversupply buyer service. The paper gives no numerical CVs or seeds. The run starts empty. Average waits use service starters, and turnaround and throughput use catches sold by the horizon.</p>
-        <details><summary>References from the study (15)</summary><ol id="references"></ol></details>
-      </div>
+        </div>
+      </details>
+      <details class="panel disclosure" id="verification">
+        <summary>Model verification</summary>
+        <div class="disclosure-body">
+          <p class="subtle">Compare simulated boat waits and berth use with the M/M/c queueing formula using the current arrival rate, unloading rate, and open berth count. The check uses exponential unloading times after a warm-up.</p>
+          <div class="verification-grid">
+            <article class="panel verify-panel">
+              <div class="actions"><button id="verify-run" class="primary" type="button">Run M/M/c check</button><span id="verify-badge" class="badge">○ Ready</span></div>
+              <p class="subtle" id="verify-status" role="status">Compare the analytical target with the simulated mean and confidence interval.</p>
+              <div class="table-scroll"><table><thead><tr><th>Measure</th><th>Analytical</th><th>Simulated</th><th>Difference</th><th>Check</th></tr></thead><tbody id="verify-rows"></tbody></table></div>
+              <p id="little-check" class="subtle">Little’s Law check available after running the benchmark.</p>
+            </article>
+            <article class="panel verify-panel">
+              <h3>Validation checklist</h3><ul class="checklist" id="checks"></ul>
+              <p class="subtle" id="buyer-load"></p><p class="subtle" id="unload-load"></p>
+              <p class="subtle">Field validation requires process observations and operating records from Mercedes Fish Port.</p>
+            </article>
+          </div>
+        </div>
+      </details>
+      <details class="panel disclosure" id="equations">
+        <summary>Process diagram, formulas and calculator</summary>
+        <div class="disclosure-body">
+          <p class="subtle">Select a symbol to see its definition and where it fits in the model.</p>
+          <div class="model-grid">
+            <article class="panel model-panel">
+              <h3>Boat and catch flow</h3>
+              <svg id="flow" viewBox="0 0 580 238" role="img" aria-labelledby="flow-title">
+                <title id="flow-title">Boats queue for unloading. Catches then queue for bulungan while boats depart or hold the berth until sale.</title>
+                <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10z"/></marker></defs>
+                <g class="flow-arrows"><path d="M131 55H157 M270 55H296 M410 55H436 M410 165H436 M270 165H296 M490 142V80"/></g>
+                <g class="flow-node" data-flow="arrival"><rect x="18" y="32" width="112" height="46" rx="8"/><text x="74" y="60">Arrival</text></g>
+                <g class="flow-node" data-flow="queue"><rect x="158" y="32" width="112" height="46" rx="8"/><text x="214" y="60">Boat queue</text></g>
+                <g class="flow-node" data-flow="unload"><rect x="297" y="32" width="112" height="46" rx="8"/><text x="353" y="60">Unload</text></g>
+                <g class="flow-node" data-flow="exit"><rect x="437" y="32" width="125" height="46" rx="8"/><text x="499" y="60">Boat departs</text></g>
+                <g class="flow-node" data-flow="market"><rect x="158" y="142" width="112" height="46" rx="8"/><text x="214" y="170">Catch ready</text></g>
+                <g class="flow-node" data-flow="market unload"><rect x="297" y="142" width="112" height="46" rx="8"/><text x="353" y="161">Buyer queue</text><text x="353" y="177">→ Bulungan</text></g>
+                <g class="flow-node" data-flow="exit market"><rect x="437" y="142" width="125" height="46" rx="8"/><text x="499" y="170">Catch sold</text></g>
+                <path class="flow-link" d="M353 78 V114 H214 V142"/>
+                <text class="flow-label" x="500" y="112">Remain</text><text class="flow-label" x="64" y="60" dy="50">Boat flow</text><text class="flow-label" x="64" y="172">Catch flow</text>
+              </svg>
+              <p id="symbol-definition" class="definition" role="status">Choose a symbol below to explore the model.</p>
+              <h3>Table I · Symbols</h3>
+              <div class="table-scroll symbols-table"><table><thead><tr><th>Symbol</th><th>Definition</th></tr></thead><tbody id="symbol-rows"></tbody></table></div>
+            </article>
+            <article class="panel model-panel" id="calculator">
+              <h3>Erlang-C calculator</h3><p class="subtle">Equations (2)–(8) · stationary unloading benchmark</p>
+              <div class="calc-inputs">
+                <label>λ · boats/h <input id="calc-lambda" type="number" min="0" max="120" step="0.1" value="6"></label>
+                <label>µ · boats/h/server <input id="calc-mu" type="number" min="0.01" max="600" step="0.01" value="2.4"></label>
+                <label>c · open berths <input id="calc-c" type="number" min="0" max="12" value="3"></label>
+              </div>
+              <canvas id="gauge" class="gauge" aria-label="Unloading load gauge with thresholds at 80 and 100 percent"></canvas>
+              <p id="calc-status" class="badge" aria-live="polite"></p>
+              <dl id="calc-results" class="calc-results"></dl>
+              <section class="source-data"><h3>Table II · Input provenance</h3>
+                <div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Value*</th><th>Source</th></tr></thead><tbody>
+                  <tr><th>λ</th><td>6.0 boats/h</td><td>Port observation</td></tr><tr><th>µ</th><td>2.4 boats/h/server</td><td>Port observation</td></tr>
+                  <tr><th>c</th><td>3 spaces</td><td>Port observation</td></tr><tr><th>Service distribution</th><td>Lognormal</td><td>Observation/fit</td></tr>
+                  <tr><th>Buyer transaction</th><td>20 min</td><td>Observation</td></tr><tr><th>Post-unloading behavior</th><td>Depart</td><td>Observation</td></tr>
+                </tbody></table></div>
+                <p class="subtle">*Illustrative baseline pending empirical dataset replacement. Section III gives two buyer stations. Section II-F gives 12 hours and 30 replications.</p>
+              </section>
+            </article>
+          </div>
+          <details class="disclosure" id="formula-section">
+            <summary>All 13 equations</summary>
+            <div class="formula-grid" id="formula-grid"></div>
+          </details>
+        </div>
+      </details>
+      <details class="panel disclosure" id="conclusion">
+        <summary>Findings, assumptions and references</summary>
+        <div class="disclosure-body notes"><p>The paper’s illustrative runs show that adding a berth or unloading faster reduces the boat queue. Longer bulungan transactions delay sales and reduce completed throughput. When boats remain at their berths until sale, downstream delays can also extend the unloading queue.</p><p>Parameters are illustrative pending empirical data from Mercedes Fish Port. New runs use a 0.50 coefficient of variation for baseline service and 0.75 for oversupply buyer service. The paper gives no numerical CVs or seeds. The run starts empty. Average waits use service starters, and turnaround and throughput use catches sold by the horizon.</p>
+          <details><summary>References from the study (15)</summary><ol id="references"></ol></details>
+        </div>
+      </details>
     </section>
   </main>
-  <footer><div class="wrap footer-inner"><a class="brand" href="#top"><img src="./mercedes-bulungan-logo-v1.png" alt="" width="34" height="34"><span>MERCEDES BULUNGAN<span class="brand-sub">FISH PORT SIMULATION</span></span></a><p>Kyle Brendan I. Era · Jay Clifford Bernardino · Russel Dan E. Garfin<br>University of Camarines Norte · <span id="hosting-label">Deployed on Vercel</span></p><div class="actions"><a id="repository-link" href="https://github.com/jcbernardino/mercedes-fish-port-des">GitHub repository</a><a href="./cookie-policy.html">Cookie statement</a><a href="./privacy-policy.html">Privacy statement</a><button data-cookie-settings type="button">Cookie settings</button><button id="tour-start" type="button">Guided tour</button></div></div></footer>
-  <aside id="parameter-drawer" class="drawer" aria-labelledby="parameter-title" hidden>
-    <header><div><p class="eyebrow">Live what-if controls</p><h2 id="parameter-title">Parameters</h2></div><button id="close-parameters" class="icon-button" type="button" aria-label="Close parameters">×</button></header>
-    <label class="field">Scenario preset<select id="preset"></select></label>
-    <p id="parameter-message" class="subtle" role="status">Changes apply from the current clock. Active services keep their scheduled durations.</p>
+  <footer><div class="wrap footer-inner"><a class="brand" href="#top"><img src="./mercedes-bulungan-logo-v1.png" alt="" width="34" height="34"><span>MERCEDES BULUNGAN<span class="brand-sub">FISH PORT SIMULATION</span></span></a><p>Kyle Brendan I. Era · Jay Clifford Bernardino · Russel Dan E. Garfin<br>University of Camarines Norte · <span id="hosting-label">Deployed on Vercel</span></p><div class="actions"><a id="repository-link" href="https://github.com/jcbernardino/mercedes-fish-port-des">GitHub repository</a><a href="./cookie-policy.html">Cookie statement</a><a href="./privacy-policy.html">Privacy statement</a><button data-cookie-settings type="button">Cookie settings</button></div></div></footer>
+  <dialog id="parameter-drawer" class="drawer" aria-labelledby="parameter-title">
+    <header><h2 id="parameter-title">Simulation settings</h2><button id="close-parameters" class="icon-button" type="button" aria-label="Close settings" autofocus>×</button></header>
+    <p id="parameter-message" class="subtle" role="status">Changes take effect as the simulation runs. Work already in progress finishes as scheduled.</p>
     <div id="parameter-fields"></div>
     <div class="parameter-derived" id="derived" aria-live="polite"></div>
-    <button id="baseline-reset" type="button">Reset to paper baseline</button>
-    <p class="subtle">*Illustrative baseline pending empirical dataset replacement.</p>
-  </aside>
-  <dialog id="help-dialog"><form method="dialog"><button class="icon-button dialog-close" aria-label="Close shortcuts">×</button><h2>Keyboard shortcuts</h2><dl class="calc-results"><dt>Space</dt><dd>Play / pause</dd><dt>N</dt><dd>Next event</dd><dt>R</dt><dd>Reset</dd><dt>↑ → / ↓ ←</dt><dd>Increase / decrease speed</dd><dt>T</dt><dd>Toggle theme</dd><dt>?</dt><dd>Shortcut help</dd></dl></form></dialog>
-  <div id="tour" class="tour" role="region" aria-label="Guided tour" hidden><p id="tour-progress" class="eyebrow"></p><h3 id="tour-title"></h3><p id="tour-text"></p><div class="actions"><button id="tour-skip" type="button">Skip</button><button id="tour-prev" type="button">Back</button><button id="tour-next" class="primary" type="button">Next</button></div></div>
+    <p id="remain-help" class="subtle" hidden>Crews keep their berth while the catch waits for a buyer and during the sale. This can make other boats wait longer.</p>
+    <details class="disclosure" id="advanced-settings">
+      <summary>Advanced settings</summary>
+      <div class="disclosure-body">
+        <div id="advanced-parameter-fields"></div>
+        <div class="actions seed-controls"><label for="live-seed">Current random seed</label><input id="live-seed" type="number" min="0" max="4294967295" step="1" inputmode="numeric"><button id="new-seed" type="button">New random seed</button></div>
+        <div class="actions"><button id="paper-mode" aria-pressed="false" type="button">Lock to paper presets</button><button id="baseline-reset" type="button">Restore baseline settings</button></div>
+      </div>
+    </details>
+  </dialog>
+  <dialog id="help-dialog"><form method="dialog"><button class="icon-button dialog-close" aria-label="Close shortcuts">×</button><h2>Keyboard shortcuts</h2><dl class="calc-results"><dt>Space (in simulator)</dt><dd>Play / pause</dd><dt>N</dt><dd>Next event</dd><dt>R</dt><dd>Reset</dd><dt>Arrow keys (on Speed)</dt><dd>Adjust speed</dd><dt>T</dt><dd>Toggle theme</dd><dt>?</dt><dd>Shortcut help</dd></dl></form></dialog>
+  <dialog id="tour" class="tour" aria-labelledby="tour-title">
+    <p id="tour-progress" class="subtle"></p>
+    <h2 id="tour-title" aria-live="polite"></h2>
+    <p id="tour-text"></p>
+    <div class="actions">
+      <button id="tour-skip" type="button">Close guide</button>
+      <button id="tour-prev" type="button">Back</button>
+      <button id="tour-next" class="primary" type="button">Next</button>
+    </div>
+  </dialog>
   <div id="chart-tooltip" class="canvas-tip" role="tooltip" hidden></div>
 </body>
 </html>
