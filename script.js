@@ -606,11 +606,11 @@ function writeConsent(choice) {
 }
 
 document.body.insertAdjacentHTML('beforeend', `
-<section class="wrap cookie-banner" id="cookie-banner" aria-labelledby="cookie-title" aria-describedby="cookie-body" hidden>
+<section class="cookie-banner" id="cookie-banner" aria-labelledby="cookie-title" aria-describedby="cookie-body" hidden>
   <h3 id="cookie-title">About cookies</h3>
-  <p id="cookie-body">We use cookies to keep the site working and to see how it&#39;s used. Statistics and marketing only switch on if you say so.</p>
+  <p id="cookie-body">We use a cookie to remember your choice. You can accept or reject optional cookies, or choose your preferences.</p>
   <a href="./cookie-policy.html">Cookie statement</a><a href="./privacy-policy.html">Privacy statement</a>
-  <div class="actions"><button type="button" class="primary" data-consent="accept">Accept all</button><button type="button" data-consent="reject">Reject all</button><button type="button" data-cookie-settings>Preferences</button></div>
+  <div class="actions"><button type="button" data-consent="accept">Accept all</button><button type="button" data-consent="reject">Reject optional</button><button type="button" data-cookie-settings aria-haspopup="dialog">Preferences</button></div>
 </section>
 <dialog id="cookie-modal" aria-labelledby="preferences-title">
   <button class="icon-button dialog-close" type="button" id="close-cookie" aria-label="Close preferences">×</button>
@@ -618,7 +618,7 @@ document.body.insertAdjacentHTML('beforeend', `
   <div class="cookie-category"><div><strong id="necessary-label">Necessary</strong><span>Keeps the site working: theme, consent choice, and simulation controls.</span></div><button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="necessary-label" disabled></button></div>
   <div class="cookie-category"><div><strong id="statistics-label">Statistics</strong><span>Helps us see how the site is used, in aggregate.</span></div><button type="button" class="switch" role="switch" id="statistics-switch" aria-checked="false" aria-labelledby="statistics-label"></button></div>
   <div class="cookie-category"><div><strong id="marketing-label">Marketing</strong><span>Used to show relevant content or ads. This site does not use any marketing cookies by default.</span></div><button type="button" class="switch" role="switch" id="marketing-switch" aria-checked="false" aria-labelledby="marketing-label"></button></div>
-  <div class="actions"><button type="button" class="primary" data-consent="save">Save preferences</button><button type="button" data-consent="accept">Accept all</button><button type="button" data-consent="reject">Reject all</button></div>
+  <div class="actions"><button type="button" class="primary" data-consent="save">Save preferences</button><button type="button" data-consent="accept">Accept all</button><button type="button" data-consent="reject">Reject optional</button></div>
 </dialog>
 `.trim());
 
