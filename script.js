@@ -792,6 +792,7 @@ let comparison = null;
 let playing = false;
 let jumping = false;
 let jumpId = 0;
+let resetConfirmed = false;
 let heat = false;
 let selected = null;
 let selectedSim = null;
@@ -905,6 +906,12 @@ function banca(ctx, x, y, width, color, outline, selectedBoat = false, direction
   ctx.restore();
 }
 
+const harborBoatColors = { arriving: 'sky', waiting: 'rose', unloading: 'blue', held: 'rose', returning: 'sub' };
+function harborBoat(ctx, x, y, width, state, selectedBoat = false) {
+  banca(ctx, x, y, width, theme[harborBoatColors[state]], state === 'waiting', selectedBoat,
+    state === 'returning' ? -1 : 1);
+}
+
 function buyerIcon(ctx, x, y, size, color) {
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -915,6 +922,17 @@ function buyerIcon(ctx, x, y, size, color) {
   ctx.bezierCurveTo(x - size * .43, y - size * .03, x + size * .43, y - size * .03, x + size * .43, y + size * .42);
   ctx.closePath();
   ctx.fill();
+}
+
+function drawMapLegend() {
+  for (const canvas of all('[data-map-symbol]')) {
+    const icon = surface(canvas);
+    if (!icon) continue;
+    const { ctx, width, height } = icon;
+    const state = canvas.dataset.mapSymbol;
+    if (state === 'negotiating') buyerIcon(ctx, width / 2, height / 2, 14, theme.rose);
+    else harborBoat(ctx, width / 2, height / 2, width - 3, state);
+  }
 }
 
 function walkingBuyer(ctx, x, y, size, color, elapsed, opacity = 1) {
@@ -1053,7 +1071,7 @@ function drawPort(canvas, port, index, now = visualClock) {
       // Staggered starts and constant speed preserve distance between boats.
       const x = entryEnd * age - entryWidth / 2;
       const picked = selectedSim === port && selected === boat.id;
-      banca(ctx, x, entryY, entryWidth, theme.sky, false, picked);
+      harborBoat(ctx, x, entryY, entryWidth, 'arriving', picked);
       hit(hits, pool, 'boat', boat, x - entryWidth / 2, entryY - 10, entryWidth, 20);
     }
   }
@@ -1077,7 +1095,7 @@ function drawPort(canvas, port, index, now = visualClock) {
       box(ctx, x - slotWidth / 2, slotTop, slotWidth, stepY - 3,
         wait >= 20 ? theme['alert-wash'] : theme.wash, picked || isNext ? theme.sky : null, 4);
     }
-    if (!arriving.has(boat.id)) banca(ctx, x, y - 6, queueBoatWidth, theme.rose, true, picked);
+    if (!arriving.has(boat.id)) harborBoat(ctx, x, y - 6, queueBoatWidth, 'waiting', picked);
     label(ctx, (i + 1) + ' · B' + boat.id, x, y + 12, isNext ? theme.sky : theme.text, mini ? 8 : 9, 'center', slotWidth - 3);
     if (!small) label(ctx, Math.floor(wait) + 'm', x, y + 21, theme.sub, 8, 'center', slotWidth - 3);
     hit(hits, pool, 'boat', boat, x - slotWidth / 2, slotTop, slotWidth, stepY - 3);
@@ -1100,7 +1118,7 @@ function drawPort(canvas, port, index, now = visualClock) {
     const picked = selectedSim === port && selected === b.id;
     const dockedWidth = Math.min(boatWidth, berthWidth * .55, pad * 2.15);
     const boatX = pier + 6 + dockedWidth / 2;
-    if (!arriving.has(b.id)) banca(ctx, boatX, y - 2, dockedWidth, blocked ? theme.rose : theme.blue, false, picked);
+    if (!arriving.has(b.id)) harborBoat(ctx, boatX, y - 2, dockedWidth, blocked ? 'held' : 'unloading', picked);
     hit(hits, pool, 'boat', b, pier + 4, y - pad, dockedWidth + 5, pad * 2);
     const fraction = blocked ? 1 : clamp((port.t - b.unloadStart) / (b.unloadDue - b.unloadStart), 0, 1) || 0;
     box(ctx, pier + 6, y + Math.min(pad - 4, 11), Math.max(0, berthWidth - 6), 3, theme.line);
@@ -1262,7 +1280,7 @@ function drawPort(canvas, port, index, now = visualClock) {
       if (age < 0 || age >= 1) continue;
       const x = pier - 5 - (pier + returnWidth / 2 - 5) * age;
       const picked = selectedSim === port && selected === recent.boat.id;
-      banca(ctx, x, returnY, returnWidth, theme.sub, false, picked, -1);
+      harborBoat(ctx, x, returnY, returnWidth, 'returning', picked);
       hit(hits, pool, 'boat', recent.boat, x - returnWidth / 2, returnY - 10, returnWidth, 20);
     }
   }
@@ -1493,18 +1511,28 @@ function stopJump() {
   jumpId++;
   jumping = false;
 }
-function resetSimulation() {
+function redrawHarborMaps() {
+  drawPort($('port'), sim, 0);
+  if (comparison) drawPort($('port-b'), comparison, 1);
+}
+function resetSimulation(confirmReset = false) {
   stopJump();
   playing = false;
   targetClock = 0;
+  resetConfirmed = confirmReset;
   sim = new Port(params, { live: true, demand: paperMode ? null : LIVE_BUYER_DEMAND, animationClock });
   setupCompare();
   traceDirty = true;
   boatOptions = 0;
   $('boat-select').length = 1;
   clearSelection();
+  if (confirmReset) $('boat-filter').value = '';
+  $('map-tip').hidden = true;
+  $('port').style.cursor = $('port-b').style.cursor = '';
+  for (const hits of sceneHits) hits.length = 0;
   updateParams();
   updateHUD(true);
+  redrawHarborMaps();
 }
 
 function boatIdQuery() {
@@ -1671,7 +1699,8 @@ function updateHUD(force = false) {
   setText('completed', sim.sales);
   setText('running-wait', sim.waitCount ? fmt(sim.waitSum / sim.waitCount, 1) + 'm' : '—');
   setText('running-rho', portAverage === null ? '—' : fmt(portAverage * 100, 1) + '%');
-  const status = jumping ? 'Finishing day' : sim.done ? 'Day complete' : playing ? 'Running' : sim.t || sim.arrived ? 'Paused' : 'Ready';
+  const status = jumping ? 'Finishing day' : sim.done ? 'Day complete' : playing ? 'Running' : sim.t || sim.arrived ? 'Paused' :
+    resetConfirmed ? 'Run reset' : 'Ready';
   setBadge('run-status', status, playing || sim.done ? 'stable' : '');
   setText('play', playing || jumping ? 'Ⅱ Pause' : sim.done ? '↻ Play again' : '▶ Play');
   $('step').disabled = jumping || sim.done;
@@ -1702,6 +1731,7 @@ function beginPlayback() {
   if (sim.done) resetSimulation();
   advancePlaybackClocks(performance.now());
   targetClock = sim.t;
+  resetConfirmed = false;
   playing = true;
   updateHUD(true);
 }
@@ -1737,6 +1767,7 @@ function advancePlayback(now) {
   return true;
 }
 function stepForward() {
+  resetConfirmed = false;
   stopPlayback();
   const next = Math.min(sim.peek(), comparison?.peek() ?? Infinity, sim.end);
   if (comparison) {
@@ -1748,6 +1779,7 @@ function stepForward() {
   updateHUD(true);
 }
 async function jumpToEnd() {
+  resetConfirmed = false;
   playing = false;
   jumping = true;
   const id = ++jumpId;
@@ -1820,7 +1852,7 @@ document.addEventListener('visibilitychange', () => { lastPlaybackTick = perform
 $('departure-timing').addEventListener('change', e => setParam('behavior', e.target.value));
 $('play').addEventListener('click', togglePlayback);
 $('step').addEventListener('click', stepForward);
-$('reset').addEventListener('click', resetSimulation);
+$('reset').addEventListener('click', () => resetSimulation(true));
 $('jump').addEventListener('click', jumpToEnd);
 $('hero-run').addEventListener('click', beginPlayback);
 $('new-seed').addEventListener('click', () => setParam('seed', crypto.getRandomValues(new Uint32Array(1))[0]));
@@ -1858,7 +1890,7 @@ document.addEventListener('keydown', e => {
     togglePlayback();
   }
   if (e.key.toLowerCase() === 'n') stepForward();
-  if (e.key.toLowerCase() === 'r') resetSimulation();
+  if (e.key.toLowerCase() === 'r') resetSimulation(true);
   if (e.key.toLowerCase() === 't') flipTheme();
   if (e.key === '?') $('help-dialog').showModal();
 });
@@ -2724,8 +2756,8 @@ function animationFrame(now) {
 refreshTheme = () => {
   readColors();
   drawHero(performance.now());
-  drawPort($('port'), sim, 0);
-  if (comparison) drawPort($('port-b'), comparison, 1);
+  redrawHarborMaps();
+  drawMapLegend();
   drawLive();
   drawBatch();
   drawGauge();
@@ -2745,6 +2777,7 @@ for (const node of [$('hero-chart'), $('port'), $('port-b')]) mapObserver.observ
 
 updateParams();
 updateHUD(true);
+drawMapLegend();
 requestAnimationFrame(animationFrame);
 }
 }

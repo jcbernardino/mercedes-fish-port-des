@@ -64,7 +64,7 @@
             <button class="primary" id="play" type="button">▶ Play</button>
             <button id="step" type="button">Next event</button>
             <button id="jump" type="button">Finish day</button>
-            <button id="reset" type="button">Reset</button>
+            <button id="reset" type="button" title="Reset this run to 00:00">Reset</button>
           </div>
           <div class="run-options">
             <label class="departure-timing">Boat leaves <select id="departure-timing"><option value="depart">After unloading</option><option value="remain">After sale</option></select></label>
@@ -93,7 +93,14 @@
           </div>
           <div class="canvas-tip" id="map-tip" hidden></div>
           <div class="map-footer">
-            <div class="legend" aria-label="Harbor map legend"><span><i></i>Arriving from sea</span><span><i class="waiting"></i>Queued to unload</span><span><i class="unload"></i>Unloading</span><span><i class="blocked"></i>Held until sale</span><span><i class="departed"></i>Returning to sea</span><span><i class="buyer-active"></i>Buyer negotiating</span></div>
+            <div class="legend" role="list" aria-label="Harbor map legend">
+              <span role="listitem"><canvas class="map-legend-icon" data-map-symbol="arriving" width="22" height="16" aria-hidden="true"></canvas>Arriving from sea</span>
+              <span role="listitem"><canvas class="map-legend-icon" data-map-symbol="waiting" width="22" height="16" aria-hidden="true"></canvas>Queued to unload</span>
+              <span role="listitem"><canvas class="map-legend-icon" data-map-symbol="unloading" width="22" height="16" aria-hidden="true"></canvas>Unloading</span>
+              <span role="listitem"><canvas class="map-legend-icon" data-map-symbol="held" width="22" height="16" aria-hidden="true"></canvas>Held until sale</span>
+              <span role="listitem"><canvas class="map-legend-icon" data-map-symbol="returning" width="22" height="16" aria-hidden="true"></canvas>Returning to sea</span>
+              <span role="listitem"><canvas class="map-legend-icon" data-map-symbol="negotiating" width="22" height="16" aria-hidden="true"></canvas>Buyer negotiating</span>
+            </div>
             <div class="actions"><button id="screenshot" type="button">Save map</button><button id="fullscreen" type="button" aria-expanded="false" aria-controls="arena">Expand map</button></div>
           </div>
         </div>

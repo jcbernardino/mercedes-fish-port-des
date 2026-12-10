@@ -131,12 +131,9 @@ nav a:hover, nav a[aria-current] { color: var(--sky); }
 .capacity-tools button { min-height: 34px; width: 34px; padding: 0; font-size: 17px; }
 .legend, .chart-legend { display: flex; flex-wrap: wrap; gap: 10px; }
 .legend > span { color: var(--sub); display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
-.legend i, .chart-legend i { display: inline-block; border-radius: 50%; width: 9px; height: 9px; background: var(--sky); }
-.legend .waiting { border: 1px solid var(--rose); background: transparent; }
-.legend .unload { background: var(--blue); }
-.legend .blocked, .chart-legend .blocked { background: var(--rose); }
-.legend .buyer-active { border: 1px solid var(--rose); border-radius: 2px; background: var(--alert-wash); }
-.legend .departed { background: var(--sub); }
+.map-legend-icon { display: block; flex: none; width: 22px; height: 16px; }
+.chart-legend i { display: inline-block; border-radius: 50%; width: 9px; height: 9px; background: var(--sky); }
+.chart-legend .blocked { background: var(--rose); }
 .map-footer button { min-height: 31px; padding-block: 4px; }
 .controls { justify-content: space-between; }
 .transport #play { min-width: 108px; }
