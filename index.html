@@ -58,6 +58,7 @@
           </div>
         </div>
         <p id="scenario-description" class="scenario-description"></p>
+        <p id="buyer-assumption" class="scenario-description" hidden></p>
         <div class="controls">
           <div class="actions transport">
             <button class="primary" id="play" type="button">▶ Play</button>
@@ -74,7 +75,7 @@
           <div><span>Elapsed time</span><strong id="clock">00:00</strong></div>
           <div><span>Boats waiting</span><strong id="queued">0</strong></div>
           <div><span>Berths busy</span><strong id="busy">0/3</strong></div>
-          <div><span>Catches waiting to sell</span><strong id="buyer-queued">0</strong></div>
+          <div><span id="market-queue-title">Buyers in line</span><strong id="buyers-in-line">0</strong><strong id="buyer-queued" hidden>0</strong></div>
           <div><span>Catches sold</span><strong id="completed">0</strong></div>
           <div><span>Average boat wait</span><strong id="running-wait">—</strong></div>
         </div>
@@ -85,7 +86,7 @@
           </div>
           <div id="scenes">
             <div class="scene primary-scene">
-              <canvas id="port" tabindex="0" aria-label="Live harbor map. In Bulungan, fish icons show catches waiting to sell and people mark buyer stations. Open More simulation tools to select a boat using the keyboard."></canvas>
+              <canvas id="port" tabindex="0" aria-label="Live harbor map with the anchorage and Bulungan. Open More simulation tools to select a boat using the keyboard."></canvas>
             </div>
             <div id="divider" role="separator" aria-orientation="vertical" aria-label="Drag to resize comparison" hidden></div>
             <div class="scene compare-scene" id="compare-scene" hidden><canvas id="port-b" tabindex="0" aria-label="Comparison harbor map"></canvas></div>
@@ -113,7 +114,7 @@
             <p id="resource-status" class="subtle"></p>
             <div class="capacity-tools" id="map-tools">
               <div><span>Unloading berths</span><button type="button" id="remove-berth" aria-label="Remove berth">−</button><button type="button" id="add-berth" aria-label="Add berth">+</button></div>
-              <div><span>Buyer stations</span><button type="button" id="remove-buyer" aria-label="Remove buyer station">−</button><button type="button" id="add-buyer" aria-label="Add buyer station">+</button></div>
+              <div><span>Tawaran stations</span><button type="button" id="remove-buyer" aria-label="Remove tawaran station">−</button><button type="button" id="add-buyer" aria-label="Add tawaran station">+</button></div>
             </div>
           </div>
         </details>
@@ -169,7 +170,8 @@
           <summary>Input assumptions</summary>
           <div class="disclosure-body">
             <p>The baseline comes from the proposal. The other values are model assumptions selected to test changes in boat arrivals and bargaining time. Port logs and timed observations are still needed to validate them.</p>
-            <p>Informal buyer feedback mentioned leaving for Mercedes Fish Port around 3:00 a.m. because of queues and bargaining. That time describes buyers' travel. We model boat arrivals separately in boats per hour.</p>
+            <p>Informal buyer feedback mentioned leaving for Mercedes Fish Port around 3:00 a.m. to buy fresh fish and allow time for long lines and bargaining. That time describes buyers’ travel. We model boat arrivals separately in boats per hour.</p>
+            <p>The live buyer line models people arriving independently of the boats, with one simulated buyer per catch transaction. Buyer wait for people already in line is measured from opening. Study comparisons use the proposal’s catch-side queue.</p>
             <p>Wait to unload starts when a boat joins the unloading queue. Wait to negotiate starts when its catch has finished unloading. <a href="https://www.isujournals.ph/index.php/tjeraff/article/download/307/79#page=6">Bacuno et al. (2025) describe how bulungan works at Mercedes Fish Port.</a></p>
           </div>
         </details>
@@ -269,7 +271,7 @@
                 <g class="flow-node" data-flow="unload"><rect x="297" y="32" width="112" height="46" rx="8"/><text x="353" y="60">Unload</text></g>
                 <g class="flow-node" data-flow="exit"><rect x="437" y="32" width="125" height="46" rx="8"/><text x="499" y="60">Boat departs</text></g>
                 <g class="flow-node" data-flow="market"><rect x="158" y="142" width="112" height="46" rx="8"/><text x="214" y="170">Catch ready</text></g>
-                <g class="flow-node" data-flow="market unload"><rect x="297" y="142" width="112" height="46" rx="8"/><text x="353" y="161">Buyer queue</text><text x="353" y="177">→ Bulungan</text></g>
+                <g class="flow-node" data-flow="market unload"><rect x="297" y="142" width="112" height="46" rx="8"/><text x="353" y="161">Catch queue</text><text x="353" y="177">→ Bulungan</text></g>
                 <g class="flow-node" data-flow="exit market"><rect x="437" y="142" width="125" height="46" rx="8"/><text x="499" y="170">Catch sold</text></g>
                 <path class="flow-link" d="M353 78 V114 H214 V142"/>
                 <text class="flow-label" x="500" y="112">Remain</text><text class="flow-label" x="64" y="60" dy="50">Boat flow</text><text class="flow-label" x="64" y="172">Catch flow</text>
@@ -292,7 +294,7 @@
                 <div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Value</th><th>Source</th></tr></thead><tbody>
                   <tr><th>Boat arrival rate (λ)</th><td>6.0 boats/h</td><td>Model assumption</td></tr><tr><th>Unloading service rate (µ)</th><td>2.4 boats/h/server</td><td>Model assumption</td></tr>
                   <tr><th>Unloading spaces (c)</th><td>3 spaces</td><td>Model assumption</td></tr><tr><th>Service distribution</th><td>Lognormal</td><td>Model assumption</td></tr>
-                  <tr><th>Buyer stations</th><td>2</td><td>Model assumption</td></tr><tr><th>Buyer transaction</th><td>20 min</td><td>Model assumption</td></tr><tr><th>Post-unloading behavior</th><td>Depart</td><td>Model assumption</td></tr>
+                  <tr><th>Tawaran stations</th><td>2</td><td>Model assumption</td></tr><tr><th>Buyer transaction</th><td>20 min</td><td>Model assumption</td></tr><tr><th>Post-unloading behavior</th><td>Depart</td><td>Model assumption</td></tr>
                 </tbody></table></div>
                 <p class="subtle">Baseline settings from the proposal. The boat arrival and bulungan comparisons use 30 simulated days of 12 hours each per scenario.</p>
               </section>

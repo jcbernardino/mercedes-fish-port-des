@@ -35,7 +35,8 @@ const DEMO_COMPARISONS = {
     description: 'Test 20, 24, and 28 minutes per sale. The variability in negotiation times stays at the baseline level.'
   }
 };
-const EVENTS = ['BoatArrival', 'UnloadStart', 'UnloadEnd', 'BuyerStart', 'BuyerEnd', 'BoatDeparture'];
+const EVENTS = ['BoatArrival', 'UnloadStart', 'UnloadEnd', 'BuyerArrival', 'BuyerStart', 'BuyerEnd', 'BoatDeparture'];
+const LIVE_BUYER_DEMAND = Object.freeze({ openingBuyers: 8, buyersPerHour: 7 });
 const BOAT_ANIMATION_MS = 1300;
 const BOAT_SPACING_MS = BOAT_ANIMATION_MS / 4;
 const RANGE = {
@@ -132,7 +133,7 @@ class Queue {
 }
 
 class Port {
-  constructor(params, { live = false, warm = 0, verify = false } = {}) {
+  constructor(params, { live = false, warm = 0, verify = false, demand = null } = {}) {
     this.p = { ...params };
     this.live = live;
     this.verify = verify;
@@ -145,6 +146,10 @@ class Port {
     this.buyerRng = randomStream(params.seed ^ 0xC8013EA4);
     this.queue = new Queue();
     this.buyerQueue = new Queue();
+    this.buyerDemand = verify ? null : demand;
+    this.customerQueue = this.buyerDemand ? new Queue() : null;
+    this.customersArrived = 0;
+    this.lastCustomerId = 0;
     this.berths = [];
     this.stations = [];
     this.boats = live ? new Map() : null;
@@ -169,6 +174,11 @@ class Port {
     this.resize(this.stations, params.b);
     this.countOpen();
     this.nextArrival();
+    if (this.buyerDemand) {
+      this.customerRng = randomStream(params.seed ^ 0xE0A4F737);
+      for (let i = 0; i < this.buyerDemand.openingBuyers; i++) this.enqueueCustomer(true);
+      this.nextCustomer();
+    }
     this.sample();
   }
 
@@ -222,6 +232,19 @@ class Port {
     }
   }
 
+  enqueueCustomer(atOpening = false) {
+    const person = { id: ++this.customersArrived, arrival: this.t };
+    this.customerQueue.push(person);
+    this.record('BuyerArrival', null, atOpening ? 'Already in line at opening' : 'Joined the Bulungan line', person);
+  }
+
+  nextCustomer() {
+    if (this.buyerDemand.buyersPerHour > 0) {
+      const time = this.t + exponential(60 / this.buyerDemand.buyersPerHour, this.customerRng);
+      this.calendar.push(time, 'BuyerArrival', null, null);
+    }
+  }
+
   peek() {
     while (this.calendar.peek()?.type === 'BoatArrival' && this.calendar.peek().version !== this.version) this.calendar.pop();
     return this.calendar.peek()?.time ?? Infinity;
@@ -233,13 +256,17 @@ class Port {
   }
 
   assign(pool, queue, event) {
+    const selling = event === 'BuyerStart';
+    const customers = selling ? this.customerQueue : null;
     for (const station of pool) {
-      if (!queue.length) break;
+      if (!queue.length || customers?.length === 0) break;
       if (station.open && !station.boat) {
         const boat = queue.shift();
         station.boat = boat;
-        if (event === 'UnloadStart') this.busy++;
-        else this.buyerBusy++;
+        if (selling) {
+          if (customers) boat.customer = customers.shift();
+          this.buyerBusy++;
+        } else this.busy++;
         this.calendar.push(this.t, event, boat, station);
       }
     }
@@ -298,8 +325,8 @@ class Port {
     }
   }
 
-  record(type, boat, detail) {
-    if (this.live) this.trace.push({ time: this.t, type, id: boat.id, detail });
+  record(type, boat, detail, customer = boat?.customer) {
+    if (this.live) this.trace.push({ time: this.t, type, id: boat?.id ?? null, buyerId: customer?.id ?? null, detail });
   }
 
   releaseBerth(boat) {
@@ -353,24 +380,34 @@ class Port {
         if (boat.remain) boat.state = 'blocked';
         else this.releaseBerth(boat);
         if (!this.verify) {
-          boat.catchState = 'buyer queue';
+          boat.catchState = 'waiting to sell';
           boat.ticket = ++this.tickets;
           this.buyerQueue.push(boat);
         }
         this.record(type, boat, 'Catch unloaded at berth ' + station.id + (boat.remain ? ' · berth held' : ''));
+        break;
+      case 'BuyerArrival':
+        this.enqueueCustomer();
+        this.nextCustomer();
         break;
       case 'BuyerStart':
         this.checks.fcfs &&= boat.ticket > this.lastBuyerTicket;
         this.checks.capacity &&= station.boat === boat;
         this.checks.entities &&= boat.unloadEnd !== null && boat.unloadEnd <= t;
         this.lastBuyerTicket = boat.ticket;
+        if (this.customerQueue) {
+          this.checks.entities &&= boat.customer.arrival <= t;
+          this.checks.fcfs &&= boat.customer.id > this.lastCustomerId;
+          this.lastCustomerId = boat.customer.id;
+        }
         boat.buyerStart = t;
         boat.catchState = 'negotiating';
         boat.buyerDue = t + serviceTime(this.p.buyer, this.p.buyerCV, this.p.distribution, this.buyerRng);
         this.buyerSum += t - boat.unloadEnd;
         this.buyerCount++;
         this.calendar.push(boat.buyerDue, 'BuyerEnd', boat, station);
-        this.record(type, boat, 'Bulungan ' + station.id + ' · waited ' + fmt(t - boat.unloadEnd, 1) + ' min');
+        this.record(type, boat, 'Tawaran station ' + station.id + (boat.customer ? ' · Buyer #' + boat.customer.id : '') +
+          ' · catch waited ' + fmt(t - boat.unloadEnd, 1) + ' min');
         break;
       case 'BuyerEnd':
         boat.buyerEnd = t;
@@ -388,7 +425,7 @@ class Port {
         this.buyerBusy--;
         if (boat.remain) this.releaseBerth(boat);
         this.addRecent(boat, 'sold');
-        this.record(type, boat, 'Catch sold at Bulungan ' + station.id);
+        this.record(type, boat, 'Catch sold at Tawaran station ' + station.id + (boat.customer ? ' to Buyer #' + boat.customer.id : ''));
         break;
       case 'BoatDeparture':
         boat.departure = t;
@@ -716,7 +753,7 @@ const ciText = (stats, precision = 2) => stats.mean === null ? '—' : fmt(stats
 let params = { ...BASE };
 let mode = 0;
 let paperMode = false;
-let sim = new Port(params, { live: true });
+let sim = new Port(params, { live: true, demand: LIVE_BUYER_DEMAND });
 let comparison = null;
 let playing = false;
 let jumping = false;
@@ -939,7 +976,7 @@ function drawPort(canvas, port, index, now) {
   if (heat) {
     ctx.globalAlpha = Math.min(.68, port.queue.length / 32);
     box(ctx, left, panelTop, waitingWidth, panelHeight, theme.red);
-    ctx.globalAlpha = Math.min(.68, port.buyerQueue.length / 38);
+    ctx.globalAlpha = Math.min(.68, (port.customerQueue ?? port.buyerQueue).length / 38);
     box(ctx, market, panelTop, marketWidth, panelHeight, theme.red);
     ctx.globalAlpha = 1;
   }
@@ -1032,23 +1069,43 @@ function drawPort(canvas, port, index, now) {
   }
   const headingsX = market + 7;
   const headingWidth = marketWidth - 13;
-  label(ctx, 'CATCH QUEUE', headingsX, 72, theme.sub, mini ? 8 : 9, 'left', headingWidth);
-  const catchSlots = Math.min(8, Math.max(1, Math.floor((marketWidth - 28) / 15)));
-  for (let i = 0; i < Math.min(port.buyerQueue.length, catchSlots); i++) {
-    const b = port.buyerQueue.at(i), x = market + 13 + 15 * i;
-    fishIcon(ctx, x, 85, selectedSim === port && selected === b.id ? theme.sky : theme.rose);
-    hit(hits, pool, 'boat', b, x - 7, 78, 14, 14);
+  const customers = port.customerQueue;
+  if (customers) {
+    label(ctx, 'BUYER LINE · ' + customers.length, headingsX, 72, theme.sky, mini ? 8 : 9, 'left', headingWidth);
+    const slots = Math.min(9, Math.max(1, Math.floor(headingWidth / 22)));
+    const boxWidth = Math.min(38, headingWidth / slots) - 2;
+    for (let i = 0; i < Math.min(customers.length, slots); i++) {
+      const person = customers.at(i);
+      const x = headingsX + i * (boxWidth + 2);
+      const color = i === 0 ? theme.sky : theme.sub;
+      box(ctx, x, 77, boxWidth, 28, i === 0 ? theme.wash : theme.panel, i === 0 ? color : theme['map-line'], 3);
+      buyerIcon(ctx, x + boxWidth / 2, 86, 12, color);
+      label(ctx, '#' + person.id, x + boxWidth / 2, 102, theme.text, 8, 'center', boxWidth - 3);
+      hit(hits, pool, 'customer', person, x, 77, boxWidth, 28);
+    }
+    if (customers.length) {
+      const extra = Math.max(0, customers.length - slots);
+      label(ctx, 'Next #' + customers.at(0).id + (extra ? ' · +' + extra : ''), headingsX, 116, theme.sky, 8, 'left', headingWidth);
+    } else label(ctx, 'No buyers waiting', headingsX, 91, theme.sub, 8, 'left', headingWidth);
+  } else {
+    label(ctx, 'CATCH QUEUE', headingsX, 72, theme.sub, mini ? 8 : 9, 'left', headingWidth);
+    const slots = Math.min(8, Math.max(1, Math.floor((marketWidth - 28) / 15)));
+    for (let i = 0; i < Math.min(port.buyerQueue.length, slots); i++) {
+      const b = port.buyerQueue.at(i), x = market + 13 + 15 * i;
+      fishIcon(ctx, x, 85, selectedSim === port && selected === b.id ? theme.sky : theme.rose);
+      hit(hits, pool, 'boat', b, x - 7, 78, 14, 14);
+    }
+    if (!port.buyerQueue.length) label(ctx, 'Empty', headingsX, 88, theme.sub, 8, 'left', headingWidth);
+    if (port.buyerQueue.length > slots) {
+      const overflowX = market + 7 + 15 * slots;
+      label(ctx, '+' + (port.buyerQueue.length - slots), overflowX, 88, theme.rose, 9, 'left', market + marketWidth - 4 - overflowX);
+    }
   }
-  if (!port.buyerQueue.length) label(ctx, 'Empty', headingsX, 88, theme.sub, 8, 'left', headingWidth);
-  if (port.buyerQueue.length > catchSlots) {
-    const overflowX = market + 7 + 15 * catchSlots;
-    label(ctx, '+' + (port.buyerQueue.length - catchSlots), overflowX, 88, theme.rose, 9, 'left', market + marketWidth - 4 - overflowX);
-  }
-  label(ctx, 'BUYER STATIONS', headingsX, 107, theme.sky, mini ? 8 : 9, 'left', headingWidth);
+  const stationTop = customers ? 137 : 112;
+  label(ctx, 'TAWARAN STATIONS', headingsX, stationTop - 5, theme.sky, mini ? 8 : 9, 'left', headingWidth);
   const stations = port.stations.filter(station => station.listed || station.boat);
   const columns = stations.length > 6 && marketWidth >= 57 ? 2 : 1;
   const rows = Math.ceil(stations.length / columns);
-  const stationTop = 112;
   const stationGap = (h - 57 - stationTop) / rows;
   const columnStep = (marketWidth - 7) / columns;
   const cardWidth = columnStep - 3;
@@ -1068,9 +1125,14 @@ function drawPort(canvas, port, index, now) {
     const textX = x + iconSize + 7;
     const textWidth = x + cardWidth - textX - 3;
     const showStatus = textWidth >= 31 && cardHeight >= 29;
-    const buyerName = textWidth >= 30 ? 'Buyer ' + station.id : '#' + station.id;
-    label(ctx, buyerName, textX, y + (showStatus ? -2 : 3), theme.text, textWidth >= 52 ? 11 : 9, 'left', textWidth);
-    if (showStatus) label(ctx, b ? 'Negotiating' : station.open ? 'Available' : 'Closed', textX, y + 10, color, 9, 'left', textWidth);
+    const stationName = textWidth >= 28 ? 'Station ' + station.id : 'S' + station.id;
+    const customerName = b?.customer && (textWidth >= 28 ? 'Buyer #' : '#') + b.customer.id;
+    const primaryLabel = showStatus || !customerName ? stationName : customerName;
+    label(ctx, primaryLabel, textX, y + (showStatus ? -2 : 3), theme.text, textWidth >= 53 ? 11 : 9, 'left', textWidth);
+    if (showStatus) {
+      const status = b ? customerName || 'Negotiating' : station.open ? 'Available' : 'Closed';
+      label(ctx, status, textX, y + 10, color, 9, 'left', textWidth);
+    }
     if (!b) continue;
     const fraction = clamp((port.t - b.buyerStart) / (b.buyerDue - b.buyerStart), 0, 1) || 0;
     const progressY = y + cardHeight / 2 - 3;
@@ -1087,6 +1149,8 @@ function drawPort(canvas, port, index, now) {
   const sold = port.recent.findLast(recent => recent.kind === 'sold');
   if (sold && now - sold.visualTime < 1500) {
     label(ctx, 'SOLD · B' + sold.boat.id, market + marketWidth * .5, h - 18, theme.sky, scale, 'center', marketWidth - 10);
+  } else if (customers) {
+    label(ctx, 'Catches ready · ' + port.buyerQueue.length, market + marketWidth * .5, h - 18, theme.sub, scale - 1, 'center', marketWidth - 10);
   }
   if (motion.matches) {
     const last = port.recent.findLast(recent => recent.kind === 'departed');
@@ -1130,7 +1194,7 @@ const FIELDS = {
   lambda: ['Boat arrivals per hour', 'Model assumption', 'λ'],
   c: ['Unloading berths', 'Model assumption', 'c'],
   unload: ['Average unloading time (min)', 'Model assumption', 'S'],
-  b: ['Buyer stations', 'Model assumption', 'b'],
+  b: ['Tawaran stations', 'Model assumption', 'b'],
   buyer: ['Average time per sale (min)', 'Model assumption', 'S'],
   behavior: ['What boats do after unloading', 'Model assumption', 'W'],
   distribution: ['Service distribution', 'Model assumption', 'S'],
@@ -1229,6 +1293,16 @@ function updateParams() {
     }
   }
   $('preset').value = mode;
+  const demand = sim.buyerDemand;
+  $('scenes').classList.toggle('market-with-buyer-line', !!demand);
+  $('buyer-assumption').hidden = !demand;
+  if (demand) setText('buyer-assumption', 'Illustrative buyer arrivals · ' + demand.openingBuyers + ' already in line at opening, then ' +
+    demand.buyersPerHour + ' per hour on average.');
+  setText('market-queue-title', demand ? 'Buyers in line' : 'Catches waiting to sell');
+  $('buyers-in-line').hidden = !demand;
+  $('buyer-queued').hidden = !!demand;
+  $('port').setAttribute('aria-label', 'Live harbor map. ' + (demand ? 'At Bulungan, the first buyer in line takes the next available tawaran station. ' :
+    'At Bulungan, fish icons represent catches waiting to sell. ') + 'Open More simulation tools to select a boat using the keyboard.');
   $('departure-timing').value = params.behavior;
   $('departure-timing').disabled = paperMode;
   for (const option of $('preset').options) {
@@ -1266,7 +1340,7 @@ function updateBenchmarks() {
   const remain = params.behavior === 'remain';
   $('remain-help').hidden = !remain;
   setText('derived', benchmark);
-  setText('buyer-load', sim.openBuyers ? 'Buyer stations · ' + fmt(load * 100, 1) + '% of capacity needed' : 'Buyer stations · No open stations');
+  setText('buyer-load', sim.openBuyers ? 'Catch-side benchmark · ' + fmt(load * 100, 1) + '% of tawaran capacity' : 'No open tawaran stations');
   setText('unload-load', benchmark + (remain ? '. In Remain mode, berths also stay occupied until the catch is sold.' : ''));
   $('buyer-load').className = 'subtle ' + (load >= .8 ? 'worst' : 'best');
   $('unload-load').className = 'subtle ' + (a.rho >= .8 ? 'worst' : 'best');
@@ -1309,7 +1383,7 @@ function setupCompare() {
   if (comparison && selectedSim === comparison) clearSelection();
   if ($('compare').getAttribute('aria-pressed') !== 'true') { comparison = null; return; }
   const index = Number($('compare-preset').value);
-  comparison = new Port(preset(index, { seed: params.seed, hours: params.hours }), { live: true });
+  comparison = new Port(preset(index, { seed: params.seed, hours: params.hours }), { live: true, demand: sim.buyerDemand });
   comparison.end = sim.end;
   processThrough(comparison, sim.t, Infinity);
   comparison.clearRecent();
@@ -1322,7 +1396,7 @@ function stopJump() {
 function resetSimulation() {
   stopJump();
   playing = false;
-  sim = new Port(params, { live: true });
+  sim = new Port(params, { live: true, demand: paperMode ? null : LIVE_BUYER_DEMAND });
   setupCompare();
   traceDirty = true;
   boatOptions = 0;
@@ -1369,16 +1443,17 @@ function updateEntity() {
   const dl = element('dl', undefined, 'calc-results');
   addDL(dl, [
     ['Boat', b.state], ['Catch', b.catchState], ['Arrival', eventTime(b.arrival)], ['Unloading wait', fmt(wait, 1) + ' min'],
-    ['Unload start', eventTime(b.unloadStart)], ['Unload end', eventTime(b.unloadEnd)], ['Buyer wait', buyerWait],
-    ['Buyer start', eventTime(b.buyerStart)], ['Sale', eventTime(b.buyerEnd)], ['Departure', eventTime(b.departure)]
+    ['Unload start', eventTime(b.unloadStart)], ['Unload end', eventTime(b.unloadEnd)], ['Catch wait to negotiate', buyerWait],
+    ['Negotiation starts', eventTime(b.buyerStart)], ['Sale', eventTime(b.buyerEnd)], ['Departure', eventTime(b.departure)]
   ]);
+  if (b.customer) addDL(dl, [['Buyer', '#' + b.customer.id], ['Buyer’s wait in line', fmt((b.buyerStart ?? now) - b.customer.arrival, 1) + ' min']]);
   $('entity-details').replaceChildren(heading, dl);
 }
 function updateResources() {
   const select = $('resource-select');
   const current = select.value;
   const options = [];
-  for (const [type, pool, name] of [['berth', sim.berths, 'Berth'], ['buyer', sim.stations, 'Bulungan']]) {
+  for (const [type, pool, name] of [['berth', sim.berths, 'Berth'], ['buyer', sim.stations, 'Tawaran station']]) {
     for (const s of pool) if (s.listed || s.boat) {
       options.push(new Option(name + ' ' + s.id + ' · ' + (s.open ? 'open' : 'closed') + (s.boat ? ' / occupied' : ''), type + '-' + (s.id - 1)));
     }
@@ -1389,7 +1464,8 @@ function updateResources() {
 }
 
 function resourceText(s, port, type) {
-  return (type === 'berth' ? 'Berth ' : 'Bulungan ') + s.id + ' · ' + (s.open ? 'open' : 'closed') +
+  return (type === 'berth' ? 'Berth ' : 'Tawaran station ') + s.id + ' · ' + (s.open ? 'open' : 'closed') +
+    (s.boat?.customer ? ' · Buyer #' + s.boat.customer.id : '') +
     '\nUtilization ' + (port.t ? fmt(100 * s.area / port.t, 1) + '%' : '—') +
     ' · Served ' + s.served + ' · Mean service ' + (s.served ? fmt(s.minutes / s.served, 1) + ' min' : '—');
 }
@@ -1414,14 +1490,17 @@ function mapPointer(event, index, activate) {
   const tooltip = $('map-tip');
   if (!area) { tooltip.hidden = true; canvas.style.cursor = ''; return; }
   const { kind, target } = area;
+  const resource = kind === 'berth' || kind === 'buyer';
   if (activate) {
     if (kind === 'boat') selectBoat(target, port, true);
-    else if (!index && kind !== 'anchorage' && $('port-tools').open) toggleResource(kind, target.id - 1);
-    return;
+    else if (!index && resource && $('port-tools').open) toggleResource(kind, target.id - 1);
+    if (kind !== 'customer') return;
   }
-  canvas.style.cursor = kind === 'boat' || !index && kind !== 'anchorage' && !paperMode && $('port-tools').open ? 'pointer' : '';
+  canvas.style.cursor = kind === 'boat' || kind === 'customer' || !index && resource && !paperMode && $('port-tools').open ? 'pointer' : '';
   const waiting = port.queue.length;
-  tooltip.textContent = kind === 'boat' ? 'Boat B' + target.id + ' · ' + target.state + ' / ' + target.catchState :
+  tooltip.textContent = kind === 'boat' ? 'Boat B' + target.id + ' · ' + target.state + ' / ' + target.catchState +
+    (target.customer ? ' · Buyer #' + target.customer.id : '') : kind === 'customer' ?
+    'Buyer #' + target.id + ' · Waiting ' + fmt(port.t - target.arrival, 1) + ' min' :
     kind === 'anchorage' ? 'Anchorage · First in, first out\nWaiting ' + waiting + ' · Max queue ' + port.maxQueue +
       ' · Avg. wait ' + fmt(meanOf(port.waitSum, port.waitCount), 1) + ' min' : resourceText(target, port, kind);
   tooltip.hidden = false;
@@ -1434,6 +1513,7 @@ for (const [index, canvas] of [$('port'), $('port-b')].entries()) {
   canvas.addEventListener('click', e => mapPointer(e, index, true));
   canvas.addEventListener('pointerleave', () => { $('map-tip').hidden = true; });
 }
+new ResizeObserver(() => { $('map-tip').hidden = true; }).observe($('arena'));
 
 function renderTrace() {
   const filter = $('event-filter').value;
@@ -1454,13 +1534,16 @@ function renderTrace() {
   for (const row of shown) {
     const tr = element('tr');
     if (selectedSim === sim && selected === row.id) tr.className = 'selected';
-    const boatButton = element('button', 'B' + row.id);
-    boatButton.type = 'button';
-    boatButton.dataset.boat = row.id;
-    const boatCell = element('td');
-    boatCell.append(boatButton);
-    tr.dataset.boat = row.id;
-    tr.append(element('td', eventTime(row.time)), element('td', row.type), boatCell, element('td', row.detail));
+    const boatCell = element('td', row.id === null ? '—' : undefined);
+    if (row.id !== null) {
+      const boatButton = element('button', 'B' + row.id);
+      boatButton.type = 'button';
+      boatButton.dataset.boat = row.id;
+      boatCell.append(boatButton);
+      tr.dataset.boat = row.id;
+    }
+    const detail = row.type === 'BuyerArrival' ? 'Buyer #' + row.buyerId + ' · ' + row.detail : row.detail;
+    tr.append(element('td', eventTime(row.time)), element('td', row.type), boatCell, element('td', detail));
     rows.append(tr);
   }
   const focusedBoat = document.activeElement?.dataset.boat;
@@ -1483,6 +1566,7 @@ function updateHUD(force = false) {
   setText('queued', sim.queue.length);
   setText('busy', sim.busy + '/' + sim.berths.filter(s => s.open || s.boat).length);
   setText('buyer-queued', sim.buyerQueue.length);
+  setText('buyers-in-line', sim.customerQueue?.length ?? 0);
   setText('completed', sim.sales);
   setText('running-wait', sim.waitCount ? fmt(sim.waitSum / sim.waitCount, 1) + 'm' : '—');
   setText('running-rho', portAverage === null ? '—' : fmt(portAverage * 100, 1) + '%');
@@ -1496,7 +1580,8 @@ function updateHUD(force = false) {
     boatOptions = sim.arrived;
   }
   if (force) {
-    setText('live-announcement', status + ' at ' + clockText(elapsed) + '. ' + sim.queue.length + ' boats waiting. ' + sim.sales + ' catches sold.');
+    setText('live-announcement', status + ' at ' + clockText(elapsed) + '. ' + sim.queue.length + ' boats waiting. ' +
+      (sim.customerQueue ? sim.customerQueue.length + ' buyers in line. ' : '') + sim.sales + ' catches sold.');
     updateResources();
     if (sim.done) updateParams();
   } else if ($('resource-select').closest('details').open) updateResourceStatus();
@@ -1626,7 +1711,7 @@ $('paper-mode').addEventListener('click', () => {
     $('published').open = true;
     if (Number($('compare-preset').value) >= STUDY_PRESETS.length) $('compare-preset').value = '1';
     choosePreset(mode >= 0 && mode < STUDY_PRESETS.length ? mode : 0);
-  } else updateParams();
+  } else resetSimulation();
 });
 $('parameters').addEventListener('click', () => $('parameter-drawer').showModal());
 $('close-parameters').addEventListener('click', () => $('parameter-drawer').close());
@@ -1681,8 +1766,8 @@ function downloadCSV(file, rows) {
   download(file, new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
 }
 $('trace-export').addEventListener('click', () => downloadCSV('mercedes-event-trace.csv', [
-  ['Time (min)', 'Clock', 'Event', 'Boat ID', 'Details'],
-  ...sim.trace.map(r => [r.time, eventTime(r.time), r.type, r.id, r.detail])
+  ['Time (min)', 'Clock', 'Event', 'Boat ID', 'Details', 'Buyer ID'],
+  ...sim.trace.map(r => [r.time, eventTime(r.time), r.type, r.id, r.detail, r.buyerId])
 ]));
 for (const type of EVENTS) $('event-filter').add(new Option(type, type));
 $('event-filter').addEventListener('change', () => { traceDirty = true; renderTrace(); });

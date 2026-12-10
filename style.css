@@ -328,6 +328,7 @@ dialog h2 { font-size: 27px; }
   .preset-grid, .formula-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .live-details, .model-grid, .chart-grid, .verification-grid { grid-template-columns: minmax(0, 1fr); }
   .scene canvas { height: 290px; }
+  #arena:not(.map-expanded) #scenes.market-with-buyer-line .scene canvas { height: 324px; }
   #trace-float { display: none; }
   .trace-tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .trace-tools button { grid-column: 1 / -1; justify-self: start; }
