@@ -1133,6 +1133,11 @@ function drawPort(canvas, port, index, now = visualClock) {
     const dockedWidth = Math.min(boatWidth, berthWidth * .55, pad * 2.15);
     const boatX = pier + 6 + dockedWidth / 2;
     if (!arriving.has(b.id)) harborBoat(ctx, boatX, y - 2, dockedWidth, blocked ? 'held' : 'unloading', picked);
+    const idLabel = berthWidth >= 120 && !small ? 'Boat #' + b.id : '#' + b.id;
+    const idSpace = berthWidth - dockedWidth - 32;
+    if (!mini && pad >= 12 && idSpace >= 18) {
+      label(ctx, idLabel, boatX + dockedWidth / 2 + 4, y + 6, picked ? theme.text : theme.sub, 8, 'left', idSpace);
+    }
     hit(hits, pool, 'boat', b, pier + 4, y - pad, dockedWidth + 5, pad * 2);
     const fraction = blocked ? 1 : clamp((port.t - b.unloadStart) / (b.unloadDue - b.unloadStart), 0, 1) || 0;
     box(ctx, pier + 6, y + Math.min(pad - 4, 11), Math.max(0, berthWidth - 6), 3, theme.line);
@@ -2323,6 +2328,7 @@ function renderDemoRows(demo, groups) {
       if (index >= STUDY_PRESETS.length) paperMode = false;
       params = { ...BASE };
       choosePreset(index, true);
+      $('live').scrollIntoView({ behavior: motion.matches ? 'auto' : 'smooth', block: 'start' });
     });
     name.append(button);
     const { wq, buyerWait, x } = aggregate(raw);
