@@ -47,7 +47,7 @@
     </section>
     <section class="wrap section" id="live">
       <div class="section-title">
-        <div><h2>Live port simulation</h2><p class="section-description">Press Play to follow boats through unloading and their catch through bulungan, the fish sale. Select a boat or catch for its details.</p></div>
+        <div><h2>Run the harbor</h2><p class="section-description">Choose a scenario, then press Play. Select a boat on the map to see its progress.</p></div>
       </div>
       <div class="panel simulation">
         <div class="port-toolbar">
@@ -61,23 +61,19 @@
         <div class="controls">
           <div class="actions transport">
             <button class="primary" id="play" type="button">▶ Play</button>
-            <button id="step" type="button" title="Advance to the next arrival, unloading, or sale event">Next event</button>
-            <button id="jump" type="button" title="Run to the end of the simulated day">Finish day</button>
+            <button id="step" type="button">Next event</button>
+            <button id="jump" type="button">Finish day</button>
             <button id="reset" type="button">Reset</button>
           </div>
           <label class="speed">Speed <input id="speed" type="range" min="1" max="10" value="10"><output id="speed-value" for="speed">10×</output></label>
         </div>
-        <dl class="hud" aria-label="Live simulation measures">
-          <div><dt>Simulated time</dt><dd><strong id="clock">00:00</strong><small> / <span id="day-length">12:00</span></small></dd></div>
-          <div><dt>Boats waiting</dt><dd><strong id="queued">0</strong></dd></div>
-          <div><dt>Berths in use</dt><dd><strong id="busy">0/3</strong></dd></div>
-          <div><dt>Catches waiting to sell</dt><dd><strong id="buyer-queued">0</strong></dd></div>
-          <div><dt>Sales completed</dt><dd><strong id="completed">0</strong></dd></div>
-          <div><dt>Avg. wait to unload</dt><dd><strong id="running-wait">—</strong></dd></div>
-        </dl>
-        <div class="live-event">
-          <span>Latest event</span>
-          <p id="live-event">Waiting for the first boat to arrive.</p>
+        <div class="hud" aria-label="Live simulation measures">
+          <div><span>Elapsed time</span><strong id="clock">00:00</strong></div>
+          <div><span>Boats waiting</span><strong id="queued">0</strong></div>
+          <div><span>Berths busy</span><strong id="busy">0/3</strong></div>
+          <div><span>Catches waiting to sell</span><strong id="buyer-queued">0</strong></div>
+          <div><span>Catches sold</span><strong id="completed">0</strong></div>
+          <div><span>Average boat wait</span><strong id="running-wait">—</strong></div>
         </div>
         <div id="arena">
           <div id="comparison-tools" class="comparison-tools" hidden>
@@ -86,14 +82,14 @@
           </div>
           <div id="scenes">
             <div class="scene primary-scene">
-              <canvas id="port" tabindex="0" aria-label="Live port map with the boat queue, unloading berths, and bulungan. Open More simulation tools to select a boat using the keyboard."></canvas>
+              <canvas id="port" tabindex="0" aria-label="Live harbor map. Open More simulation tools to select a boat using the keyboard."></canvas>
             </div>
             <div id="divider" role="separator" aria-orientation="vertical" aria-label="Drag to resize comparison" hidden></div>
             <div class="scene compare-scene" id="compare-scene" hidden><canvas id="port-b" tabindex="0" aria-label="Comparison harbor map"></canvas></div>
           </div>
           <div class="canvas-tip" id="map-tip" hidden></div>
           <div class="map-footer">
-            <div class="legend" aria-label="Map legend"><span><i></i>Boat or catch waiting</span><span><i class="unload"></i>Unloading</span><span><i class="sale"></i>Negotiating a sale</span><span><i class="blocked"></i>Berth held until sale</span></div>
+            <div class="legend" aria-label="Boat state legend"><span><i></i>Arriving</span><span><i class="waiting"></i>Waiting</span><span><i class="unload"></i>Unloading</span><span><i class="blocked"></i>Blocked</span><span><i class="departed"></i>Departing</span></div>
             <div class="actions"><button id="screenshot" type="button">Save map</button><button id="fullscreen" type="button" aria-expanded="false" aria-controls="arena">Expand map</button></div>
           </div>
         </div>

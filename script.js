@@ -149,6 +149,7 @@ class Port {
     this.trace = [];
     this.series = [];
     this.markers = [];
+    this.recent = [];
     this.version = 0;
     this.lastUnloadId = 0;
     this.lastBuyerTicket = 0;
@@ -382,6 +383,7 @@ class Port {
         station.boat = null;
         this.buyerBusy--;
         if (boat.remain) this.releaseBerth(boat);
+        this.addRecent(boat, 'sold');
         this.record(type, boat, 'Catch sold at Bulungan ' + station.id);
         break;
       case 'BoatDeparture':
@@ -394,9 +396,16 @@ class Port {
           this.portCount++;
           this.portTime += t - boat.arrival;
         }
+        this.addRecent(boat, 'departed');
         this.record(type, boat, 'Cleared the port');
         break;
     }
+  }
+
+  addRecent(boat, kind) {
+    if (!this.live) return;
+    this.recent.push({ boat, kind, time: this.t, visualTime: globalThis.performance.now() });
+    if (this.recent.length > 40) this.recent.shift();
   }
 
   metrics() {
@@ -715,7 +724,7 @@ function readColors() {
   const css = getComputedStyle(document.documentElement);
   theme = {};
   for (const k of ['bg', 'panel', 'panel-alt', 'text', 'sub', 'line', 'blue', 'sky', 'red', 'rose', 'sea',
-    'map-grid', 'map-line', 'pier', 'wash', 'alert-wash', 'sale']) theme[k] = css.getPropertyValue('--' + k).trim();
+    'map-grid', 'map-line', 'pier', 'wash', 'alert-wash']) theme[k] = css.getPropertyValue('--' + k).trim();
 }
 readColors();
 
@@ -858,164 +867,139 @@ function hit(list, pool, kind, target, x, y, w, h) {
   list.push(area);
 }
 
-function mapText(ctx, text, x, y, width, color = theme.text, size = 13, weight = 400) {
-  ctx.fillStyle = color;
-  ctx.font = weight + ' ' + size + 'px Inter, system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(text, x, y, width);
-}
-
-function drawWaitingItems(ctx, area, port, queue, kind, hits, pool) {
-  const isBoat = kind === 'boat';
-  if (!queue.length) {
-    mapText(ctx, isBoat ? 'No boats waiting' : 'No catches waiting', area.x, area.y + 17, area.w, theme.sub, 12);
-    return;
-  }
-
-  const gap = 5, height = 29;
-  const columns = Math.max(2, Math.floor((area.w + gap) / (isBoat ? 94 : 68)));
-  const rows = Math.max(1, Math.floor((area.h + gap) / (height + gap)));
-  const width = (area.w - gap * (columns - 1)) / columns;
-  const slots = columns * rows;
-  const visible = Math.min(queue.length, queue.length > slots ? slots - 1 : slots);
-  for (let i = 0; i < visible; i++) {
-    const boat = queue.at(i);
-    const x = area.x + (i % columns) * (width + gap);
-    const y = area.y + Math.floor(i / columns) * (height + gap);
-    const picked = selectedSim === port && selected === boat.id;
-    box(ctx, x, y, width, height, picked ? theme.wash : theme.panel, picked ? theme.sky : theme.line, 5);
-    if (isBoat) banca(ctx, x + 14, y + height / 2, 15, theme.sky, true, picked);
-    const start = isBoat ? boat.arrival : boat.unloadEnd;
-    const wait = Math.floor(port.t - start);
-    const indent = isBoat ? 25 : 7;
-    const number = 'B' + boat.id;
-    mapText(ctx, number + (width >= 72 ? ' · ' + wait + 'm' : ''), x + indent, y + 19,
-      Math.max(12, width - indent - 4), theme.text, 11, 600);
-    hit(hits, pool, 'boat', boat, x, y, width, height);
-  }
-  if (visible < queue.length) {
-    const x = area.x + (visible % columns) * (width + gap);
-    const y = area.y + Math.floor(visible / columns) * (height + gap);
-    mapText(ctx, '+' + (queue.length - visible) + ' more', x + 5, y + 19, width - 6, theme.sub, 11);
-  }
-}
-
-function drawResourceCards(ctx, area, port, resources, kind, stacked, hits, pool) {
-  const slots = resources.filter(resource => resource.listed || resource.boat);
-  if (!slots.length) return;
-
-  const isBerth = kind === 'berth';
-  const title = isBerth ? 'Berth ' : 'Buyer ';
-  const gap = 5;
-  const useColumns = stacked || slots.length > 7;
-  const columns = Math.min(slots.length, !useColumns || area.w < 112 ? 1 : slots.length > 7 && area.w >= 245 ? 3 : 2);
-  const rows = Math.ceil(slots.length / columns);
-  const width = (area.w - (columns - 1) * gap) / columns;
-  const height = Math.min(61, (area.h - (rows - 1) * gap) / rows);
-  if (height < 10) return;
-  const compact = height < 42;
-
-  for (const [i, resource] of slots.entries()) {
-    const x = area.x + (i % columns) * (width + gap);
-    const y = area.y + Math.floor(i / columns) * (height + gap);
-    const boat = resource.boat;
-    const held = isBerth && boat?.state === 'blocked';
-    const picked = boat && selectedSim === port && selected === boat.id;
-    const accent = held || !resource.open ? theme.rose : isBerth ? theme.sky : theme.sale;
-    const state = boat ? held ? 'Held for sale' : isBerth ? 'Unloading' : 'Negotiating' : resource.open ? 'Available' : 'Closed';
-    const name = title + resource.id + (boat && !resource.open ? ' · Closed' : '');
-    box(ctx, x, y, width, height, picked ? theme.wash : theme.panel, boat || !resource.open ? accent : theme.line, 6);
-    hit(hits, pool, kind, resource, x, y, width, height);
-
-    if (compact) {
-      const description = boat && width < 120 ? 'B' + boat.id : state;
-      mapText(ctx, title + resource.id + ' · ' + description, x + 5, y + height / 2 + 3, width - 10,
-        boat || !resource.open ? accent : theme.sub, height < 20 ? 9 : 11, 600);
-    } else {
-      mapText(ctx, name, x + 10, y + 16, width - 20, theme.text, 12, 600);
-      const entity = isBerth ? 'Boat B' : 'Catch B';
-      const description = boat ? state + ' · ' + entity + boat.id : state;
-      mapText(ctx, description, x + 10, y + 34, width - 20, boat || !resource.open ? accent : theme.sub, 12);
-    }
-
-    if (!boat) continue;
-    const clickableInset = compact ? 26 : 0;
-    const clickableHeight = compact ? 0 : 20;
-    hit(hits, pool, 'boat', boat, x + clickableInset, y + clickableHeight, width - clickableInset, height - clickableHeight);
-    if (held || compact) continue;
-    const start = isBerth ? boat.unloadStart : boat.buyerStart;
-    const due = isBerth ? boat.unloadDue : boat.buyerDue;
-    const progress = clamp((port.t - start) / (due - start), 0, 1) || 0;
-    box(ctx, x + 10, y + height - 9, width - 20, 3, theme.line);
-    if (progress > 0) box(ctx, x + 10, y + height - 9, (width - 20) * progress, 3, accent);
-  }
-}
-
 function drawPort(canvas, port, index, now) {
-  const surfaceData = surface(canvas);
-  if (!surfaceData) return;
-  const { ctx, width, height } = surfaceData;
+  const s = surface(canvas);
+  if (!s) return;
+  const { ctx, width: w, height: h } = s;
   const hits = sceneHits[index];
   const pool = sceneHitPools[index];
   hits.length = 0;
-  water(ctx, width, height, now);
-
-  const stacked = width < 620;
-  const margin = width < 260 ? 8 : 13;
-  const gap = stacked ? 9 : 15;
-  const subtitle = comparison ? 23 : 0;
-  const top = margin + subtitle;
-  const mapWidth = width - margin * 2;
-  const mapHeight = height - top - margin;
-  const ratios = stacked ? [.23, .36, .41] : [.29, .34, .37];
-  const stages = [
-    ['Boat queue', 'Waiting for an unloading berth'],
-    ['Unloading berths', 'Fish is taken off the boat here'],
-    ['Bulungan', 'Buyers negotiate and complete the sale'],
-  ];
-
-  if (comparison) {
-    const scenario = index ? PRESETS[Number($('compare-preset').value)].short : mode === -1 ? 'Custom' : PRESETS[mode].short;
-    mapText(ctx, scenario, margin + 4, top - 8, mapWidth - 8, theme.sky, 12, 600);
+  water(ctx, w, h, now);
+  const left = w * .19, pier = w * .52, market = w * .72;
+  const marketWidth = w - market - 6;
+  const small = w < 480;
+  const mini = w < 240;
+  const scale = mini ? 8 : small ? 10 : 12;
+  const boatWidth = clamp(w * .058, 15, 54);
+  const top = 62, bottom = h - 61;
+  const rowHeight = bottom - top;
+  ctx.fillStyle = theme.pier;
+  ctx.fillRect(pier, 0, w - pier, h);
+  path(ctx, theme['map-line'], pier, 0, pier, h);
+  box(ctx, market, 49, marketWidth, h - 102, theme['panel-alt'], theme['map-line']);
+  const waitingWidth = pier - left - 9;
+  box(ctx, left, 49, waitingWidth, h - 102, theme.wash, theme['map-line']);
+  if (heat) {
+    ctx.globalAlpha = Math.min(.68, port.queue.length / 32);
+    box(ctx, left, 49, waitingWidth, h - 102, theme.red);
+    ctx.globalAlpha = Math.min(.68, port.buyerQueue.length / 38);
+    box(ctx, market, 49, marketWidth, h - 102, theme.red);
+    ctx.globalAlpha = 1;
   }
-
-  let axis = stacked ? top : margin;
-  const [boatArea, berthArea, buyerArea] = stages.map(([heading, detail], i) => {
-    const size = ratios[i] * ((stacked ? mapHeight : mapWidth) - 2 * gap);
-    const x = stacked ? margin : axis;
-    const y = stacked ? axis : top;
-    const w = stacked ? mapWidth : size;
-    const h = stacked ? size : mapHeight;
-    axis += size + gap;
-    box(ctx, x, y, w, h, theme['panel-alt'], theme['map-line'], 9);
-    if (heat && i !== 1) {
-      const count = i === 0 ? port.queue.length : port.buyerQueue.length;
-      ctx.globalAlpha = Math.min(.45, count / 32);
-      box(ctx, x, y, w, h, theme.red, null, 9);
-      ctx.globalAlpha = 1;
+  label(ctx, 'SEA', 9, 28, theme.sky, scale);
+  label(ctx, mini ? 'QUEUE' : 'ANCHORAGE', left + 4, 28, theme.rose, scale);
+  label(ctx, 'PIER', pier + 5, 28, theme.sky, scale);
+  label(ctx, mini ? 'BUYERS' : 'BULUNGAN', market + 3, 28, theme.rose, scale);
+  if (comparison) label(ctx, index ? PRESETS[Number($('compare-preset').value)].short : mode === -1 ? 'Custom' : PRESETS[mode].short,
+    w - 8, h - 42, theme.text, scale, 'right');
+  ctx.setLineDash([4, 5]);
+  path(ctx, theme['map-line'], 8, h * .51, pier - 9, h * .51);
+  ctx.setLineDash([]);
+  hit(hits, pool, 'anchorage', null, left, 49, waitingWidth, h - 102);
+  const queueColumns = Math.max(1, Math.floor(waitingWidth / (boatWidth + 10)));
+  const stepY = small ? 32 : 39;
+  const queueSlots = Math.min(100, queueColumns * Math.max(1, Math.floor((h - 129) / stepY)));
+  const drawWaiting = (boat, i) => {
+    const x = left + (i % queueColumns + .5) * waitingWidth / queueColumns;
+    const y = 72 + Math.floor(i / queueColumns) * stepY;
+    const incoming = port.t - boat.arrival < 1.6;
+    const fade = incoming && !motion.matches ? clamp((port.t - boat.arrival) / 1.6, 0, 1) : 1;
+    const visualX = 9 + (x - 9) * fade;
+    const color = incoming ? theme.sky : theme.rose;
+    const wait = port.t - boat.arrival;
+    const picked = selectedSim === port && selected === boat.id;
+    if (wait >= 20 || picked) box(ctx, visualX - boatWidth / 2 - 3, y - 13, boatWidth + 6, 30, theme['alert-wash'], picked ? theme.sky : null);
+    if (!incoming && !motion.matches && !picked) ctx.globalAlpha = .72 + .28 * Math.sin(now / 290 + boat.id);
+    banca(ctx, visualX, y - 2, boatWidth, color, !incoming, picked);
+    ctx.globalAlpha = 1;
+    label(ctx, (small ? '#' : 'B') + boat.id + ' ' + Math.floor(wait) + 'm', visualX, y + 14, wait >= 20 ? theme.rose : theme.text, mini ? 7 : 8, 'center');
+    hit(hits, pool, 'boat', boat, visualX - boatWidth / 2 - 4, y - 15, boatWidth + 8, 32);
+  };
+  for (let i = 0; i < Math.min(port.queue.length, queueSlots); i++) drawWaiting(port.queue.at(i), i);
+  if (port.queue.length > queueSlots) label(ctx, '+' + (port.queue.length - queueSlots) + ' queued', left + 4, h - 62, theme.rose, scale);
+  for (const berth of port.berths) {
+    if (!berth.listed && !berth.boat) continue;
+    const gap = rowHeight / Math.max(port.p.c, berth.id);
+    const y = top + (berth.id - .5) * gap;
+    const avail = berth.open ? theme.sky : theme.rose;
+    const berthWidth = market - pier - 8;
+    const pad = Math.min(19, gap * .44);
+    box(ctx, pier + 3, y - pad, berthWidth, pad * 2, berth.open ? theme.panel : theme['alert-wash'], theme['map-line'], 4);
+    label(ctx, 'B' + berth.id + (berth.open || small ? '' : ' · CLOSED'), pier + berthWidth, y + 3, avail, scale - 1, 'right');
+    hit(hits, pool, 'berth', berth, pier + 3, y - pad, berthWidth, pad * 2);
+    if (!berth.boat) continue;
+    const b = berth.boat;
+    const blocked = b.state === 'blocked';
+    const picked = selectedSim === port && selected === b.id;
+    banca(ctx, pier + boatWidth * .24, y - 2, boatWidth, blocked ? theme.rose : theme.blue, false, picked);
+    hit(hits, pool, 'boat', b, pier - boatWidth * .46, y - 12, boatWidth, 24);
+    const fraction = blocked ? 1 : clamp((port.t - b.unloadStart) / (b.unloadDue - b.unloadStart), 0, 1) || 0;
+    box(ctx, pier + 6, y + Math.min(pad - 4, 11), Math.max(0, berthWidth - 6), 3, theme.line);
+    box(ctx, pier + 6, y + Math.min(pad - 4, 11), Math.max(0, berthWidth - 6) * fraction, 3, blocked ? theme.rose : theme.blue);
+    if (blocked && !mini) label(ctx, 'HELD', pier + 3, y - 8, theme.rose, 8);
+    if (!blocked && !motion.matches && fraction > 0) {
+      const travel = (now / 1700 + b.id * .31) % 1;
+      box(ctx, pier + 13 + travel * Math.max(0, market - pier - 20), y - 9, 7, 6, theme.sky, null, 1);
     }
-
-    mapText(ctx, heading, x + 11, y + 22, w - 22, theme.text, 15, 600);
-    mapText(ctx, detail, x + 11, y + 40, w - 22, theme.sub, 11);
-    if (!stacked && i < stages.length - 1) {
-      mapText(ctx, '→', x + w + 2, y + 23, gap - 3, theme.sky, 13, 600);
-    }
-    const body = { x: x + 10, y: y + 51, w: w - 20, h: h - 61 };
-    if (i === 0) hit(hits, pool, 'anchorage', null, x, y, w, h);
-    return body;
-  });
-
-  drawWaitingItems(ctx, boatArea, port, port.queue, 'boat', hits, pool);
-  drawResourceCards(ctx, berthArea, port, port.berths, 'berth', stacked, hits, pool);
-  const hasBuyerQueue = port.buyerQueue.length > 0;
-  if (hasBuyerQueue) {
-    mapText(ctx, 'Catches waiting to sell', buyerArea.x, buyerArea.y + 10, buyerArea.w, theme.sky, 11, 600);
-    drawWaitingItems(ctx, { ...buyerArea, y: buyerArea.y + 16, h: 29 }, port, port.buyerQueue, 'catch', hits, pool);
   }
-  const buyerOffset = hasBuyerQueue ? 53 : 0;
-  drawResourceCards(ctx, { ...buyerArea, y: buyerArea.y + buyerOffset, h: buyerArea.h - buyerOffset },
-    port, port.stations, 'buyer', stacked, hits, pool);
+  const buyerSlots = Math.min(8, Math.max(1, Math.floor(marketWidth / 15) - 1));
+  for (let i = 0; i < Math.min(port.buyerQueue.length, buyerSlots); i++) {
+    const b = port.buyerQueue.at(i), x = market + 6 + 13 * i;
+    box(ctx, x, 55, 10, 10, selectedSim === port && selected === b.id ? theme.sky : theme['alert-wash'], theme.rose, 2);
+    hit(hits, pool, 'boat', b, x - 2, 53, 14, 14);
+  }
+  if (port.buyerQueue.length > buyerSlots) label(ctx, '+' + (port.buyerQueue.length - buyerSlots), market + 5, 79, theme.rose, scale);
+  for (const station of port.stations) {
+    if (!station.listed && !station.boat) continue;
+    const gap = (rowHeight - 25) / Math.max(port.p.b, station.id);
+    const y = top + 25 + (station.id - .5) * gap;
+    const pad = Math.min(21, gap * .44);
+    const x = market + 5;
+    box(ctx, x, y - pad, marketWidth - 10, pad * 2, station.open ? theme.panel : theme['alert-wash'], theme['map-line'], 4);
+    hit(hits, pool, 'buyer', station, x, y - pad, marketWidth - 10, pad * 2);
+    label(ctx, 'S' + station.id + (station.open || small ? '' : ' · CLOSED'), market + marketWidth - 9, y + 4,
+      station.open ? theme.sub : theme.rose, scale - 1, 'right');
+    if (!station.boat) continue;
+    const b = station.boat;
+    const r = Math.min(12, gap * .35, marketWidth * .18);
+    const cx = x + r + 2;
+    const fraction = clamp((port.t - b.buyerStart) / (b.buyerDue - b.buyerStart), 0, 1) || 0;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, y, r, 0, 2 * Math.PI); ctx.strokeStyle = theme.line; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, y, r, -Math.PI / 2, 2 * Math.PI * fraction - Math.PI / 2); ctx.strokeStyle = theme.rose; ctx.stroke();
+    ctx.lineWidth = 1;
+    box(ctx, cx - 3, y - 3, 6, 6, selectedSim === port && selected === b.id ? theme.text : theme.rose, null, 1);
+    hit(hits, pool, 'boat', b, cx - r - 2, y - r - 3, r * 2 + 4, r * 2 + 6);
+    if (!small && pad >= 13) {
+      box(ctx, x + r * 2 + 7, y - 9, 24, 15, theme.wash, theme['map-line'], 3);
+      label(ctx, motion.matches || Math.floor(now / 400) % 2 === 0 ? '···' : '··', x + r * 2 + 19, y + 2, theme.text, 11, 'center');
+    }
+  }
+  for (const recent of port.recent) {
+    const age = (now - recent.visualTime) / 1500;
+    if (age < 0 || age >= 1 || motion.matches) continue;
+    ctx.globalAlpha = 1 - age;
+    const x = recent.kind === 'departed' ? pier - age * pier : market + marketWidth * .53;
+    const y = recent.kind === 'departed' ? h - 32 : h - 70 - 19 * age;
+    if (recent.kind === 'departed') banca(ctx, x, y, boatWidth, theme.sub, false);
+    else label(ctx, 'SOLD #' + recent.boat.id, x, y, theme.sky, scale, 'center');
+    hit(hits, pool, 'boat', recent.boat, x - 16, y - 12, 32, 24);
+    ctx.globalAlpha = 1;
+  }
+  if (!port.arrived) label(ctx, 'Awaiting first arrival', Math.min(pier - 4, w * .33), h - 29, theme.sub, mini ? 7 : 10, 'center');
+  else if (port.done) label(ctx, 'Operating window complete', 9, h - 15, theme.sky, scale);
 }
+
 
 const UNLOADING_BENCHMARK = 'Unloading-only benchmark';
 
@@ -1266,12 +1250,6 @@ function clearSelection() {
 function addDL(dl, rows) {
   for (const [k, v] of rows) dl.append(element('dt', k), element('dd', v));
 }
-const boatStates = {
-  waiting: 'Waiting to unload', unloading: 'Unloading', blocked: 'Holding the berth until sale', departed: 'Left the berth'
-};
-const catchStates = {
-  aboard: 'Still on the boat', 'buyer queue': 'Waiting to sell', negotiating: 'Sale in progress', sold: 'Sold'
-};
 function updateEntity() {
   if (!selectedSim || $('entity-card').hidden) return;
   const port = selectedSim, b = port.boats.get(selected);
@@ -1282,9 +1260,9 @@ function updateEntity() {
   const heading = element('h3', 'Boat B' + b.id);
   const dl = element('dl', undefined, 'calc-results');
   addDL(dl, [
-    ['Boat', boatStates[b.state]], ['Catch', catchStates[b.catchState]], ['Arrival', eventTime(b.arrival)], ['Wait to unload', fmt(wait, 1) + ' min'],
-    ['Unload start', eventTime(b.unloadStart)], ['Unload end', eventTime(b.unloadEnd)], ['Wait before sale began', buyerWait],
-    ['Sale started', eventTime(b.buyerStart)], ['Sale completed', eventTime(b.buyerEnd)], ['Departure', eventTime(b.departure)]
+    ['Boat', b.state], ['Catch', b.catchState], ['Arrival', eventTime(b.arrival)], ['Unloading wait', fmt(wait, 1) + ' min'],
+    ['Unload start', eventTime(b.unloadStart)], ['Unload end', eventTime(b.unloadEnd)], ['Buyer wait', buyerWait],
+    ['Buyer start', eventTime(b.buyerStart)], ['Sale', eventTime(b.buyerEnd)], ['Departure', eventTime(b.departure)]
   ]);
   $('entity-details').replaceChildren(heading, dl);
 }
@@ -1335,8 +1313,8 @@ function mapPointer(event, index, activate) {
   }
   canvas.style.cursor = kind === 'boat' || !index && kind !== 'anchorage' && !paperMode && $('port-tools').open ? 'pointer' : '';
   const waiting = port.queue.length;
-  tooltip.textContent = kind === 'boat' ? 'Boat B' + target.id + ' · ' + boatStates[target.state] + '\nCatch · ' + catchStates[target.catchState] :
-    kind === 'anchorage' ? 'Boat queue · first come, first served\nWaiting ' + waiting + ' · Max queue ' + port.maxQueue +
+  tooltip.textContent = kind === 'boat' ? 'Boat B' + target.id + ' · ' + target.state + ' / ' + target.catchState :
+    kind === 'anchorage' ? 'Anchorage · FCFS\nWaiting ' + waiting + ' · Max queue ' + port.maxQueue +
       ' · Avg. wait ' + fmt(meanOf(port.waitSum, port.waitCount), 1) + ' min' : resourceText(target, port, kind);
   tooltip.hidden = false;
   const board = $('arena').getBoundingClientRect();
@@ -1389,27 +1367,16 @@ $('trace-rows').addEventListener('click', event => {
   if (id) selectBoat(sim.boats.get(id));
 });
 
-const liveEventMessages = {
-  BoatArrival: id => 'Boat B' + id + ' joined the unloading queue.',
-  UnloadStart: id => 'Boat B' + id + ' started unloading.',
-  UnloadEnd: id => 'Boat B' + id + ' finished unloading. Its catch joined the sale queue.',
-  BuyerStart: id => 'Buyers started negotiating for the catch from Boat B' + id + '.',
-  BuyerEnd: id => 'The catch from Boat B' + id + ' was sold.',
-  BoatDeparture: id => 'Boat B' + id + ' left the unloading berth.',
-};
 function updateHUD(force = false) {
   const elapsed = sim.t;
   const portAverage = elapsed ? sim.busyArea / elapsed : null;
   setText('clock', clockText(elapsed));
-  setText('day-length', clockText(sim.end));
   setText('arrived', sim.arrived);
   setText('queued', sim.queue.length);
   setText('busy', sim.busy + '/' + sim.berths.filter(s => s.open || s.boat).length);
   setText('buyer-queued', sim.buyerQueue.length);
   setText('completed', sim.sales);
-  setText('running-wait', sim.waitCount ? fmt(sim.waitSum / sim.waitCount, 1) + ' min' : '—');
-  const latestEvent = sim.trace.at(-1);
-  setText('live-event', latestEvent ? liveEventMessages[latestEvent.type](latestEvent.id) : 'Waiting for the first boat to arrive.');
+  setText('running-wait', sim.waitCount ? fmt(sim.waitSum / sim.waitCount, 1) + 'm' : '—');
   setText('running-rho', portAverage === null ? '—' : fmt(portAverage * 100, 1) + '%');
   const status = jumping ? 'Finishing day' : sim.done ? 'Day complete' : playing ? 'Running' : sim.t || sim.arrived ? 'Paused' : 'Ready';
   setBadge('run-status', status, playing || sim.done ? 'stable' : '');
