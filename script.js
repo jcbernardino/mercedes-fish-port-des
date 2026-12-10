@@ -36,8 +36,8 @@ const DEMO_COMPARISONS = {
   }
 };
 const EVENTS = ['BoatArrival', 'UnloadStart', 'UnloadEnd', 'BuyerStart', 'BuyerEnd', 'BoatDeparture'];
-const RETURN_DURATION_MS = 1300;
-const RETURN_SPACING_MS = RETURN_DURATION_MS / 4;
+const BOAT_ANIMATION_MS = 1300;
+const BOAT_SPACING_MS = BOAT_ANIMATION_MS / 4;
 const RANGE = {
   lambda: [0, 120, 0.1], unload: [0.1, 180, 0.1], c: [1, 12, 1], b: [1, 12, 1],
   buyer: [0.1, 180, 0.1], cv: [0, 2, 0.05], buyerCV: [0, 2, 0.05],
@@ -152,7 +152,7 @@ class Port {
     this.series = [];
     this.markers = [];
     this.recent = [];
-    this.lastReturnStart = -Infinity;
+    this.lastBoatAnimation = { arriving: -Infinity, departed: -Infinity };
     this.version = 0;
     this.lastUnloadId = 0;
     this.lastBuyerTicket = 0;
@@ -325,6 +325,7 @@ class Port {
         if (this.live) {
           this.checks.entities &&= !this.boats.has(boat.id);
           this.boats.set(boat.id, boat);
+          this.addRecent(boat, 'arriving');
         }
         this.record(type, boat, 'Joined the FCFS unloading queue');
         this.nextArrival();
@@ -409,11 +410,12 @@ class Port {
     if (!this.live) return;
     const now = globalThis.performance.now();
     let visualTime = now;
-    if (kind === 'departed') {
-      visualTime = Math.max(now, this.lastReturnStart + RETURN_SPACING_MS);
-      // Keep visual playback close to the live clock during bursts of departures.
-      if (visualTime - now > RETURN_DURATION_MS * 2) return;
-      this.lastReturnStart = visualTime;
+    if (kind !== 'sold') {
+      visualTime = Math.max(now, this.lastBoatAnimation[kind] + BOAT_SPACING_MS);
+      // Keep visual playback close to the live clock during bursts of traffic.
+      const delayLimit = kind === 'arriving' ? BOAT_SPACING_MS * 2 : BOAT_ANIMATION_MS * 2;
+      if (visualTime - now > delayLimit) return;
+      this.lastBoatAnimation[kind] = visualTime;
     }
     this.recent.push({ boat, kind, visualTime });
     if (this.recent.length > 40) this.recent.shift();
@@ -421,7 +423,7 @@ class Port {
 
   clearRecent() {
     this.recent.length = 0;
-    this.lastReturnStart = -Infinity;
+    this.lastBoatAnimation.arriving = this.lastBoatAnimation.departed = -Infinity;
   }
 
   metrics() {
@@ -832,6 +834,31 @@ function banca(ctx, x, y, width, color, outline, selectedBoat = false, direction
   ctx.restore();
 }
 
+function buyerIcon(ctx, x, y, size, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y - size * .25, size * .19, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x - size * .43, y + size * .42);
+  ctx.bezierCurveTo(x - size * .43, y - size * .03, x + size * .43, y - size * .03, x + size * .43, y + size * .42);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function fishIcon(ctx, x, y, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x + 1, y, 3.9, 2.7, 0, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x - 2, y);
+  ctx.lineTo(x - 6, y - 3.4);
+  ctx.lineTo(x - 6, y + 3.4);
+  ctx.closePath();
+  ctx.fill();
+}
+
 function drawHero(now) {
   const canvas = $('hero-chart');
   if (canvas.getBoundingClientRect().bottom < 0) return;
@@ -901,17 +928,19 @@ function drawPort(canvas, port, index, now) {
   const boatWidth = clamp(w * .058, 15, 54);
   const top = 62, bottom = h - 61;
   const rowHeight = bottom - top;
+  const panelTop = 58;
+  const panelHeight = h - 53 - panelTop;
   ctx.fillStyle = theme.pier;
   ctx.fillRect(pier, 0, w - pier, h);
   path(ctx, theme['map-line'], pier, 0, pier, h);
-  box(ctx, market, 49, marketWidth, h - 102, theme['panel-alt'], theme['map-line']);
+  box(ctx, market, panelTop, marketWidth, panelHeight, theme['panel-alt'], theme['map-line']);
   const waitingWidth = pier - left - 9;
-  box(ctx, left, 49, waitingWidth, h - 102, theme.wash, theme['map-line']);
+  box(ctx, left, panelTop, waitingWidth, panelHeight, theme.wash, theme['map-line']);
   if (heat) {
     ctx.globalAlpha = Math.min(.68, port.queue.length / 32);
-    box(ctx, left, 49, waitingWidth, h - 102, theme.red);
+    box(ctx, left, panelTop, waitingWidth, panelHeight, theme.red);
     ctx.globalAlpha = Math.min(.68, port.buyerQueue.length / 38);
-    box(ctx, market, 49, marketWidth, h - 102, theme.red);
+    box(ctx, market, panelTop, marketWidth, panelHeight, theme.red);
     ctx.globalAlpha = 1;
   }
   label(ctx, 'SEA', 9, 28, theme.sky, scale);
@@ -921,20 +950,41 @@ function drawPort(canvas, port, index, now) {
   label(ctx, mini ? 'BUYERS' : 'BULUNGAN', market + 3, 28, theme.rose, scale);
   if (comparison) label(ctx, index ? PRESETS[Number($('compare-preset').value)].short : mode === -1 ? 'Custom' : PRESETS[mode].short,
     w - 8, h - 42, theme.text, scale, 'right');
+  const entryY = 43;
+  const entryEnd = pier - 8;
+  const entryWidth = Math.min(boatWidth, pier * .17, 34);
   ctx.setLineDash([4, 5]);
+  path(ctx, theme['map-line'], 8, entryY, entryEnd, entryY);
   path(ctx, theme['map-line'], 8, h * .51, pier - 9, h * .51);
   ctx.setLineDash([]);
-  hit(hits, pool, 'anchorage', null, left, 49, waitingWidth, h - 102);
+  path(ctx, theme.sky, entryEnd - 5, entryY - 4, entryEnd, entryY, entryEnd - 5, entryY + 4);
+  const arriving = new Set();
+  if (!motion.matches) {
+    for (const recent of port.recent) {
+      const { kind, boat, visualTime } = recent;
+      if (kind !== 'arriving' || boat.unloadEnd !== null) continue;
+      const age = (now - visualTime) / BOAT_ANIMATION_MS;
+      if (age >= 1) continue;
+      arriving.add(boat.id);
+      if (age < 0) continue;
+      // Staggered starts and constant speed preserve distance between boats.
+      const x = entryEnd * age - entryWidth / 2;
+      const picked = selectedSim === port && selected === boat.id;
+      banca(ctx, x, entryY, entryWidth, theme.sky, false, picked);
+      hit(hits, pool, 'boat', boat, x - entryWidth / 2, entryY - 10, entryWidth, 20);
+    }
+  }
+  hit(hits, pool, 'anchorage', null, left, panelTop, waitingWidth, panelHeight);
   const queueInset = 5;
   const queueColumns = Math.max(1, Math.floor((waitingWidth - queueInset * 2) / (boatWidth + 14)));
   const columnWidth = (waitingWidth - queueInset * 2) / queueColumns;
   const queueBoatWidth = Math.min(boatWidth, columnWidth - 10, small ? 28 : 36);
   const stepY = small ? 34 : 44;
-  const queueSlots = Math.min(100, queueColumns * Math.max(1, Math.floor((h - 129) / stepY)));
+  const queueSlots = Math.min(100, queueColumns * Math.max(1, Math.floor((h - 138) / stepY)));
   const drawWaiting = (boat, i) => {
     // The first boat sits closest to the pier. Each row fills toward the sea.
     const x = left + queueInset + (queueColumns - i % queueColumns - .5) * columnWidth;
-    const y = 71 + Math.floor(i / queueColumns) * stepY;
+    const y = 80 + Math.floor(i / queueColumns) * stepY;
     const wait = port.t - boat.arrival;
     const picked = selectedSim === port && selected === boat.id;
     const isNext = i === 0;
@@ -944,7 +994,7 @@ function drawPort(canvas, port, index, now) {
       box(ctx, x - slotWidth / 2, slotTop, slotWidth, stepY - 3,
         wait >= 20 ? theme['alert-wash'] : theme.wash, picked || isNext ? theme.sky : null, 4);
     }
-    banca(ctx, x, y - 6, queueBoatWidth, theme.rose, true, picked);
+    if (!arriving.has(boat.id)) banca(ctx, x, y - 6, queueBoatWidth, theme.rose, true, picked);
     label(ctx, (i + 1) + ' · B' + boat.id, x, y + 12, isNext ? theme.sky : theme.text, mini ? 8 : 9, 'center', slotWidth - 3);
     if (!small) label(ctx, Math.floor(wait) + 'm', x, y + 21, theme.sub, 8, 'center', slotWidth - 3);
     hit(hits, pool, 'boat', boat, x - slotWidth / 2, slotTop, slotWidth, stepY - 3);
@@ -967,7 +1017,7 @@ function drawPort(canvas, port, index, now) {
     const picked = selectedSim === port && selected === b.id;
     const dockedWidth = Math.min(boatWidth, berthWidth * .55, pad * 2.15);
     const boatX = pier + 6 + dockedWidth / 2;
-    banca(ctx, boatX, y - 2, dockedWidth, blocked ? theme.rose : theme.blue, false, picked);
+    if (!arriving.has(b.id)) banca(ctx, boatX, y - 2, dockedWidth, blocked ? theme.rose : theme.blue, false, picked);
     hit(hits, pool, 'boat', b, pier + 4, y - pad, dockedWidth + 5, pad * 2);
     const fraction = blocked ? 1 : clamp((port.t - b.unloadStart) / (b.unloadDue - b.unloadStart), 0, 1) || 0;
     box(ctx, pier + 6, y + Math.min(pad - 4, 11), Math.max(0, berthWidth - 6), 3, theme.line);
@@ -980,38 +1030,53 @@ function drawPort(canvas, port, index, now) {
       box(ctx, transferStart + travel * (transferEnd - transferStart), y - 9, 7, 6, theme.sky, null, 1);
     }
   }
-  const buyerSlots = Math.min(8, Math.max(1, Math.floor(marketWidth / 15) - 1));
-  for (let i = 0; i < Math.min(port.buyerQueue.length, buyerSlots); i++) {
-    const b = port.buyerQueue.at(i), x = market + 6 + 13 * i;
-    box(ctx, x, 55, 10, 10, selectedSim === port && selected === b.id ? theme.sky : theme['alert-wash'], theme.rose, 2);
-    hit(hits, pool, 'boat', b, x - 2, 53, 14, 14);
+  const headingsX = market + 7;
+  const headingWidth = marketWidth - 13;
+  label(ctx, 'CATCH QUEUE', headingsX, 72, theme.sub, mini ? 8 : 9, 'left', headingWidth);
+  const catchSlots = Math.min(8, Math.max(1, Math.floor((marketWidth - 28) / 15)));
+  for (let i = 0; i < Math.min(port.buyerQueue.length, catchSlots); i++) {
+    const b = port.buyerQueue.at(i), x = market + 13 + 15 * i;
+    fishIcon(ctx, x, 85, selectedSim === port && selected === b.id ? theme.sky : theme.rose);
+    hit(hits, pool, 'boat', b, x - 7, 78, 14, 14);
   }
-  if (port.buyerQueue.length > buyerSlots) label(ctx, '+' + (port.buyerQueue.length - buyerSlots), market + 5, 79, theme.rose, scale);
-  for (const station of port.stations) {
-    if (!station.listed && !station.boat) continue;
-    const gap = (rowHeight - 25) / Math.max(port.p.b, station.id);
-    const y = top + 25 + (station.id - .5) * gap;
-    const pad = Math.min(21, gap * .44);
-    const x = market + 5;
-    box(ctx, x, y - pad, marketWidth - 10, pad * 2, station.open ? theme.panel : theme['alert-wash'], theme['map-line'], 4);
-    hit(hits, pool, 'buyer', station, x, y - pad, marketWidth - 10, pad * 2);
-    label(ctx, 'S' + station.id + (station.open || small ? '' : ' · CLOSED'), market + marketWidth - 9, y + 4,
-      station.open ? theme.sub : theme.rose, scale - 1, 'right');
-    if (!station.boat) continue;
+  if (!port.buyerQueue.length) label(ctx, 'Empty', headingsX, 88, theme.sub, 8, 'left', headingWidth);
+  if (port.buyerQueue.length > catchSlots) {
+    const overflowX = market + 7 + 15 * catchSlots;
+    label(ctx, '+' + (port.buyerQueue.length - catchSlots), overflowX, 88, theme.rose, 9, 'left', market + marketWidth - 4 - overflowX);
+  }
+  label(ctx, 'BUYER STATIONS', headingsX, 107, theme.sky, mini ? 8 : 9, 'left', headingWidth);
+  const stations = port.stations.filter(station => station.listed || station.boat);
+  const columns = stations.length > 6 && marketWidth >= 57 ? 2 : 1;
+  const rows = Math.ceil(stations.length / columns);
+  const stationTop = 112;
+  const stationGap = (h - 57 - stationTop) / rows;
+  const columnStep = (marketWidth - 7) / columns;
+  const cardWidth = columnStep - 3;
+  const cardHeight = Math.min(44, stationGap - 3);
+  for (const [i, station] of stations.entries()) {
+    const x = market + 5 + (i % columns) * columnStep;
+    const y = stationTop + (Math.floor(i / columns) + .5) * stationGap;
     const b = station.boat;
-    const r = Math.min(12, gap * .35, marketWidth * .18);
-    const cx = x + r + 2;
+    const picked = b && selectedSim === port && selected === b.id;
+    const color = b ? theme.rose : station.open ? theme.sky : theme.sub;
+    const border = picked ? theme.sky : b ? theme.rose : theme['map-line'];
+    box(ctx, x, y - cardHeight / 2, cardWidth, cardHeight, b ? theme['alert-wash'] : theme.panel, border, 4);
+    hit(hits, pool, 'buyer', station, x, y - cardHeight / 2, cardWidth, cardHeight);
+    const iconSize = Math.min(24, cardHeight - 4, cardWidth * .39);
+    const iconX = x + 4 + iconSize / 2;
+    buyerIcon(ctx, iconX, b ? y - 1 : y, iconSize, color);
+    const textX = x + iconSize + 7;
+    const textWidth = x + cardWidth - textX - 3;
+    const showStatus = textWidth >= 31 && cardHeight >= 29;
+    const buyerName = textWidth >= 30 ? 'Buyer ' + station.id : '#' + station.id;
+    label(ctx, buyerName, textX, y + (showStatus ? -2 : 3), theme.text, textWidth >= 52 ? 11 : 9, 'left', textWidth);
+    if (showStatus) label(ctx, b ? 'Negotiating' : station.open ? 'Available' : 'Closed', textX, y + 10, color, 9, 'left', textWidth);
+    if (!b) continue;
     const fraction = clamp((port.t - b.buyerStart) / (b.buyerDue - b.buyerStart), 0, 1) || 0;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(cx, y, r, 0, 2 * Math.PI); ctx.strokeStyle = theme.line; ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, y, r, -Math.PI / 2, 2 * Math.PI * fraction - Math.PI / 2); ctx.strokeStyle = theme.rose; ctx.stroke();
-    ctx.lineWidth = 1;
-    box(ctx, cx - 3, y - 3, 6, 6, selectedSim === port && selected === b.id ? theme.text : theme.rose, null, 1);
-    hit(hits, pool, 'boat', b, cx - r - 2, y - r - 3, r * 2 + 4, r * 2 + 6);
-    if (!small && pad >= 13) {
-      box(ctx, x + r * 2 + 7, y - 9, 24, 15, theme.wash, theme['map-line'], 3);
-      label(ctx, motion.matches || Math.floor(now / 400) % 2 === 0 ? '···' : '··', x + r * 2 + 19, y + 2, theme.text, 11, 'center');
-    }
+    const progressY = y + cardHeight / 2 - 3;
+    box(ctx, x + 3, progressY, cardWidth - 6, 2, theme.line);
+    box(ctx, x + 3, progressY, (cardWidth - 6) * fraction, 2, color);
+    hit(hits, pool, 'boat', b, x, y - cardHeight / 2, iconSize + 7, cardHeight);
   }
   const returnY = h - 33;
   const returnWidth = Math.min(boatWidth, pier * .17, 36);
@@ -1029,7 +1094,7 @@ function drawPort(canvas, port, index, now) {
   } else {
     for (const recent of port.recent) {
       if (recent.kind !== 'departed') continue;
-      const age = (now - recent.visualTime) / RETURN_DURATION_MS;
+      const age = (now - recent.visualTime) / BOAT_ANIMATION_MS;
       if (age < 0 || age >= 1) continue;
       const x = pier - 5 - (pier + returnWidth / 2 - 5) * age;
       const picked = selectedSim === port && selected === recent.boat.id;
@@ -1037,7 +1102,7 @@ function drawPort(canvas, port, index, now) {
       hit(hits, pool, 'boat', recent.boat, x - returnWidth / 2, returnY - 10, returnWidth, 20);
     }
   }
-  if (!port.arrived) label(ctx, 'Awaiting first arrival', left + waitingWidth / 2, 72, theme.sub, mini ? 7 : 10, 'center', waitingWidth - 8);
+  if (!port.arrived) label(ctx, 'Awaiting first arrival', left + waitingWidth / 2, 81, theme.sub, mini ? 7 : 10, 'center', waitingWidth - 8);
 }
 
 

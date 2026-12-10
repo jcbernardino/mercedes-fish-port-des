@@ -85,14 +85,14 @@
           </div>
           <div id="scenes">
             <div class="scene primary-scene">
-              <canvas id="port" tabindex="0" aria-label="Live harbor map. Open More simulation tools to select a boat using the keyboard."></canvas>
+              <canvas id="port" tabindex="0" aria-label="Live harbor map. In Bulungan, fish icons show catches waiting to sell and people mark buyer stations. Open More simulation tools to select a boat using the keyboard."></canvas>
             </div>
             <div id="divider" role="separator" aria-orientation="vertical" aria-label="Drag to resize comparison" hidden></div>
             <div class="scene compare-scene" id="compare-scene" hidden><canvas id="port-b" tabindex="0" aria-label="Comparison harbor map"></canvas></div>
           </div>
           <div class="canvas-tip" id="map-tip" hidden></div>
           <div class="map-footer">
-            <div class="legend" aria-label="Boat state legend"><span><i class="waiting"></i>Queued to unload</span><span><i class="unload"></i>Unloading</span><span><i class="blocked"></i>Held until sale</span><span><i class="departed"></i>Returning to sea</span></div>
+            <div class="legend" aria-label="Harbor map legend"><span><i></i>Arriving from sea</span><span><i class="waiting"></i>Queued to unload</span><span><i class="unload"></i>Unloading</span><span><i class="blocked"></i>Held until sale</span><span><i class="departed"></i>Returning to sea</span><span><i class="buyer-active"></i>Buyer negotiating</span></div>
             <div class="actions"><button id="screenshot" type="button">Save map</button><button id="fullscreen" type="button" aria-expanded="false" aria-controls="arena">Expand map</button></div>
           </div>
         </div>

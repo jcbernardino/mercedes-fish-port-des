@@ -135,6 +135,7 @@ nav a:hover, nav a[aria-current] { color: var(--sky); }
 .legend .waiting { border: 1px solid var(--rose); background: transparent; }
 .legend .unload { background: var(--blue); }
 .legend .blocked, .chart-legend .blocked { background: var(--rose); }
+.legend .buyer-active { border: 1px solid var(--rose); border-radius: 2px; background: var(--alert-wash); }
 .legend .departed { background: var(--sub); }
 .map-footer button { min-height: 31px; padding-block: 4px; }
 .controls { justify-content: space-between; }
