@@ -39,6 +39,10 @@ const EVENTS = ['BoatArrival', 'UnloadStart', 'UnloadEnd', 'BuyerArrival', 'Buye
 const LIVE_BUYER_DEMAND = Object.freeze({ openingBuyers: 8, buyersPerHour: 7 });
 const BOAT_ANIMATION_MS = 1300;
 const BOAT_SPACING_MS = BOAT_ANIMATION_MS / 4;
+const BUYER_ENTRY_MS = 900;
+const BUYER_EXIT_MS = 720;
+const BUYER_TURN_MS = 150;
+const BUYER_WALK_SPACING_MS = 270;
 const RANGE = {
   lambda: [0, 120, 0.1], unload: [0.1, 180, 0.1], c: [1, 12, 1], b: [1, 12, 1],
   buyer: [0.1, 180, 0.1], cv: [0, 2, 0.05], buyerCV: [0, 2, 0.05],
@@ -158,6 +162,8 @@ class Port {
     this.markers = [];
     this.recent = [];
     this.lastBoatAnimation = { arriving: -Infinity, departed: -Infinity };
+    this.buyerMoves = this.live && this.buyerDemand ? new Map() : null;
+    this.buyerMoveStarts = this.buyerMoves ? new Map() : null;
     this.version = 0;
     this.lastUnloadId = 0;
     this.lastBuyerTicket = 0;
@@ -235,6 +241,7 @@ class Port {
   enqueueCustomer(atOpening = false) {
     const person = { id: ++this.customersArrived, arrival: this.t };
     this.customerQueue.push(person);
+    if (!atOpening) this.moveBuyer(person, 'entering');
     this.record('BuyerArrival', null, atOpening ? 'Already in line at opening' : 'Joined the Bulungan line', person);
   }
 
@@ -264,7 +271,10 @@ class Port {
         const boat = queue.shift();
         station.boat = boat;
         if (selling) {
-          if (customers) boat.customer = customers.shift();
+          if (customers) {
+            boat.customer = customers.shift();
+            this.moveBuyer(boat.customer, 'station', station);
+          }
           this.buyerBusy++;
         } else this.busy++;
         this.calendar.push(this.t, event, boat, station);
@@ -421,6 +431,7 @@ class Port {
         this.parts[3] += t - boat.buyerStart;
         station.served++;
         station.minutes += t - boat.buyerStart;
+        if (boat.customer) this.moveBuyer(boat.customer, 'leaving', station);
         station.boat = null;
         this.buyerBusy--;
         if (boat.remain) this.releaseBerth(boat);
@@ -458,9 +469,26 @@ class Port {
     if (this.recent.length > 40) this.recent.shift();
   }
 
+  moveBuyer(person, kind, station) {
+    if (!this.buyerMoves) return;
+    const now = globalThis.performance.now();
+    const leaving = kind === 'leaving';
+    const lane = leaving ? 'exit-' + station.id : kind;
+    const interval = leaving ? BUYER_EXIT_MS : BUYER_WALK_SPACING_MS;
+    const start = Math.max(now, (this.buyerMoveStarts.get(lane) ?? -Infinity) + interval);
+    this.buyerMoves.delete(person.id);
+    for (const [id, move] of this.buyerMoves) if (now - move.start > 1250) this.buyerMoves.delete(id);
+    // Skip backlogged animation, keeping the visible queue tied to the event clock.
+    if (start - now > 550) return;
+    this.buyerMoveStarts.set(lane, start);
+    this.buyerMoves.set(person.id, { kind, stationId: station?.id, start });
+  }
+
   clearRecent() {
     this.recent.length = 0;
     this.lastBoatAnimation.arriving = this.lastBoatAnimation.departed = -Infinity;
+    this.buyerMoves?.clear();
+    this.buyerMoveStarts?.clear();
   }
 
   metrics() {
@@ -883,6 +911,18 @@ function buyerIcon(ctx, x, y, size, color) {
   ctx.fill();
 }
 
+function walkingBuyer(ctx, x, y, size, color, elapsed, opacity = 1) {
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  const stride = Math.sin(elapsed / 45) * size * .19;
+  buyerIcon(ctx, x, y - size * .12, size, color);
+  ctx.lineWidth = Math.max(1, size * .12);
+  ctx.lineCap = 'round';
+  path(ctx, color, x - size * .13, y + size * .22, x - size * .13 + stride, y + size * .51);
+  path(ctx, color, x + size * .13, y + size * .22, x + size * .13 - stride, y + size * .51);
+  ctx.restore();
+}
+
 function fishIcon(ctx, x, y, color) {
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -1070,6 +1110,25 @@ function drawPort(canvas, port, index, now) {
   const headingsX = market + 7;
   const headingWidth = marketWidth - 13;
   const customers = port.customerQueue;
+  const buyerMoves = motion.matches ? null : port.buyerMoves;
+  const exiting = new Map();
+  if (buyerMoves) {
+    const gateX = market + marketWidth - 7;
+    const entryY = 44;
+    const entrySpan = gateX - headingsX;
+    const entrySize = Math.min(13, entrySpan * .24);
+    path(ctx, theme['map-line'], headingsX, entryY, gateX, entryY, gateX, panelTop);
+    for (const move of buyerMoves.values()) {
+      const elapsed = now - move.start;
+      if (elapsed < 0) continue;
+      if (move.kind === 'leaving' && elapsed < BUYER_EXIT_MS) exiting.set(move.stationId, elapsed);
+      if (move.kind !== 'entering' || elapsed >= BUYER_ENTRY_MS) continue;
+      const run = BUYER_ENTRY_MS - BUYER_TURN_MS;
+      const x = headingsX + Math.min(1, elapsed / run) * entrySpan;
+      const y = entryY + Math.max(0, (elapsed - run) / BUYER_TURN_MS) * (panelTop - entryY);
+      walkingBuyer(ctx, x, y, entrySize, theme.sky, elapsed);
+    }
+  }
   if (customers) {
     label(ctx, 'BUYER LINE · ' + customers.length, headingsX, 72, theme.sky, mini ? 8 : 9, 'left', headingWidth);
     const slots = Math.min(9, Math.max(1, Math.floor(headingWidth / 22)));
@@ -1079,7 +1138,8 @@ function drawPort(canvas, port, index, now) {
       const x = headingsX + i * (boxWidth + 2);
       const color = i === 0 ? theme.sky : theme.sub;
       box(ctx, x, 77, boxWidth, 28, i === 0 ? theme.wash : theme.panel, i === 0 ? color : theme['map-line'], 3);
-      buyerIcon(ctx, x + boxWidth / 2, 86, 12, color);
+      const move = buyerMoves?.get(person.id);
+      if (move?.kind !== 'entering' || now - move.start >= BUYER_ENTRY_MS) buyerIcon(ctx, x + boxWidth / 2, 86, 12, color);
       label(ctx, '#' + person.id, x + boxWidth / 2, 102, theme.text, 8, 'center', boxWidth - 3);
       hit(hits, pool, 'customer', person, x, 77, boxWidth, 28);
     }
@@ -1104,14 +1164,21 @@ function drawPort(canvas, port, index, now) {
   const stationTop = customers ? 137 : 112;
   label(ctx, 'TAWARAN STATIONS', headingsX, stationTop - 5, theme.sky, mini ? 8 : 9, 'left', headingWidth);
   const stations = port.stations.filter(station => station.listed || station.boat);
-  const columns = stations.length > 6 && marketWidth >= 57 ? 2 : 1;
+  const columns = stations.length > 6 && marketWidth >= (customers ? 63 : 57) ? 2 : 1;
   const rows = Math.ceil(stations.length / columns);
   const stationGap = (h - 57 - stationTop) / rows;
-  const columnStep = (marketWidth - 7) / columns;
+  const aisleWidth = customers ? 13 : 0;
+  const columnStep = (marketWidth - 7 - aisleWidth) / columns;
   const cardWidth = columnStep - 3;
   const cardHeight = Math.min(44, stationGap - 3);
+  const walkX = market + 4 + (columns === 2 ? columnStep : 0) + aisleWidth / 2;
+  const walkY = stationTop + 2;
+  const walkSpeed = Math.max(.1, (h - 57 - stationTop) / 800);
+  if (customers) path(ctx, theme['map-line'], walkX, walkY, walkX, h - 57);
   for (const [i, station] of stations.entries()) {
-    const x = market + 5 + (i % columns) * columnStep;
+    const column = i % columns;
+    const leftSide = customers && columns === 2 && column === 0;
+    const x = market + 5 + column * columnStep + (leftSide ? 0 : aisleWidth);
     const y = stationTop + (Math.floor(i / columns) + .5) * stationGap;
     const b = station.boat;
     const picked = b && selectedSim === port && selected === b.id;
@@ -1119,12 +1186,39 @@ function drawPort(canvas, port, index, now) {
     const border = picked ? theme.sky : b ? theme.rose : theme['map-line'];
     box(ctx, x, y - cardHeight / 2, cardWidth, cardHeight, b ? theme['alert-wash'] : theme.panel, border, 4);
     hit(hits, pool, 'buyer', station, x, y - cardHeight / 2, cardWidth, cardHeight);
-    const iconSize = Math.min(24, cardHeight - 4, cardWidth * .39);
-    const iconX = x + 4 + iconSize / 2;
-    buyerIcon(ctx, iconX, b ? y - 1 : y, iconSize, color);
-    const textX = x + iconSize + 7;
-    const textWidth = x + cardWidth - textX - 3;
-    const showStatus = textWidth >= 31 && cardHeight >= 29;
+    const iconSize = Math.min(24, cardHeight - 4, cardWidth * (customers && columns === 1 ? .30 : .39));
+    const iconX = leftSide ? x + cardWidth - 4 - iconSize / 2 : x + 4 + iconSize / 2;
+    const movingSize = Math.min(11, cardHeight * .65, cardWidth * .37);
+    const exitElapsed = exiting.get(station.id);
+    if (exitElapsed !== undefined) {
+      // The walker leaves toward the outer edge. The opposite side stays clear for arrivals.
+      const direction = leftSide ? -1 : 1;
+      const endX = leftSide ? market + 2 : market + marketWidth + 2;
+      const startX = iconX + direction * (iconSize + movingSize) / 2;
+      const progress = exitElapsed / BUYER_EXIT_MS;
+      const exitY = y + Math.max(0, cardHeight / 2 - movingSize * .6 - 1);
+      walkingBuyer(ctx, startX + (endX - startX) * progress, exitY, movingSize, theme.sub,
+        exitElapsed, Math.min(1, (1 - progress) * 4));
+    }
+    const move = b?.customer && buyerMoves?.get(b.customer.id);
+    const walkTime = Math.max(0, (y - 1 - walkY) / walkSpeed);
+    const elapsed = move?.kind === 'station' ? now - move.start : Infinity;
+    if (elapsed < walkTime + BUYER_TURN_MS) {
+      if (elapsed >= 0) {
+        const turn = Math.max(0, elapsed - walkTime) / BUYER_TURN_MS;
+        const walkEnd = y - 1;
+        walkingBuyer(ctx, walkX + (iconX - walkX) * turn, Math.min(walkEnd, walkY + walkSpeed * elapsed),
+          movingSize, theme.sky, elapsed);
+      }
+    } else if (!customers || b) {
+      buyerIcon(ctx, iconX, b ? y - 1 : y, iconSize, color);
+    } else {
+      ctx.strokeStyle = theme['map-line'];
+      ctx.beginPath(); ctx.arc(iconX, y, iconSize * .19, 0, Math.PI * 2); ctx.stroke();
+    }
+    const textX = leftSide ? x + 3 : x + iconSize + 7;
+    const textWidth = cardWidth - iconSize - 9;
+    const showStatus = textWidth >= 28 && cardHeight >= 29;
     const stationName = textWidth >= 28 ? 'Station ' + station.id : 'S' + station.id;
     const customerName = b?.customer && (textWidth >= 28 ? 'Buyer #' : '#') + b.customer.id;
     const primaryLabel = showStatus || !customerName ? stationName : customerName;
@@ -1138,7 +1232,7 @@ function drawPort(canvas, port, index, now) {
     const progressY = y + cardHeight / 2 - 3;
     box(ctx, x + 3, progressY, cardWidth - 6, 2, theme.line);
     box(ctx, x + 3, progressY, (cardWidth - 6) * fraction, 2, color);
-    hit(hits, pool, 'boat', b, x, y - cardHeight / 2, iconSize + 7, cardHeight);
+    hit(hits, pool, 'boat', b, iconX - iconSize / 2 - 3, y - cardHeight / 2, iconSize + 6, cardHeight);
   }
   const returnY = h - 33;
   const returnWidth = Math.min(boatWidth, pier * .17, 36);
@@ -1301,7 +1395,7 @@ function updateParams() {
   setText('market-queue-title', demand ? 'Buyers in line' : 'Catches waiting to sell');
   $('buyers-in-line').hidden = !demand;
   $('buyer-queued').hidden = !!demand;
-  $('port').setAttribute('aria-label', 'Live harbor map. ' + (demand ? 'At Bulungan, the first buyer in line takes the next available tawaran station. ' :
+  $('port').setAttribute('aria-label', 'Live harbor map. ' + (demand ? 'At Bulungan, buyers join the line, take the next available tawaran station, and leave after the sale. ' :
     'At Bulungan, fish icons represent catches waiting to sell. ') + 'Open More simulation tools to select a boat using the keyboard.');
   $('departure-timing').value = params.behavior;
   $('departure-timing').disabled = paperMode;
