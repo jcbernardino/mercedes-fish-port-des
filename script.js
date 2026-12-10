@@ -36,7 +36,7 @@ const DEMO_COMPARISONS = {
   }
 };
 const EVENTS = ['BoatArrival', 'UnloadStart', 'UnloadEnd', 'BuyerArrival', 'BuyerStart', 'BuyerEnd', 'BoatDeparture'];
-const LIVE_BUYER_DEMAND = Object.freeze({ openingBuyers: 8, buyersPerHour: 7 });
+const LIVE_BUYER_DEMAND = Object.freeze({ openingBuyers: 0, buyersPerHour: 7 });
 const BOAT_ANIMATION_MS = 1300;
 const BOAT_SPACING_MS = BOAT_ANIMATION_MS / 4;
 const BUYER_ENTRY_MS = 900;
@@ -1414,7 +1414,8 @@ function updateParams() {
   const demand = sim.buyerDemand;
   $('scenes').classList.toggle('market-with-buyer-line', !!demand);
   $('buyer-assumption').hidden = !demand;
-  if (demand) setText('buyer-assumption', 'Illustrative buyer arrivals · ' + demand.openingBuyers + ' already in line at opening, then ' +
+  if (demand) setText('buyer-assumption', 'Illustrative buyer arrivals · ' + (demand.openingBuyers ?
+    demand.openingBuyers + ' already in line at opening, then ' : '0 at opening, ') +
     demand.buyersPerHour + ' per hour on average.');
   setText('market-queue-title', demand ? 'Buyers in line' : 'Catches waiting to sell');
   $('buyers-in-line').hidden = !demand;
