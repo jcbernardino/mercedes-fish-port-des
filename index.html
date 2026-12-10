@@ -47,7 +47,7 @@
     </section>
     <section class="wrap section" id="live">
       <div class="section-title">
-        <div><h2>Run the harbor</h2><p class="section-description">Choose a scenario, then press Play. Select a boat on the map to see its progress.</p></div>
+        <div><h2>Run the harbor</h2><p class="section-description">Choose a scenario, then press Play. The boat in position 1 unloads next. Select any boat to see its progress.</p></div>
       </div>
       <div class="panel simulation">
         <div class="port-toolbar">
@@ -65,7 +65,10 @@
             <button id="jump" type="button">Finish day</button>
             <button id="reset" type="button">Reset</button>
           </div>
-          <label class="speed">Speed <input id="speed" type="range" min="1" max="10" value="10"><output id="speed-value" for="speed">10×</output></label>
+          <div class="run-options">
+            <label class="departure-timing">Boat leaves <select id="departure-timing"><option value="depart">After unloading</option><option value="remain">After sale</option></select></label>
+            <label class="speed">Speed <input id="speed" type="range" min="1" max="10" value="10"><output id="speed-value" for="speed">10×</output></label>
+          </div>
         </div>
         <div class="hud" aria-label="Live simulation measures">
           <div><span>Elapsed time</span><strong id="clock">00:00</strong></div>
@@ -89,7 +92,7 @@
           </div>
           <div class="canvas-tip" id="map-tip" hidden></div>
           <div class="map-footer">
-            <div class="legend" aria-label="Boat state legend"><span><i></i>Arriving</span><span><i class="waiting"></i>Waiting</span><span><i class="unload"></i>Unloading</span><span><i class="blocked"></i>Blocked</span><span><i class="departed"></i>Departing</span></div>
+            <div class="legend" aria-label="Boat state legend"><span><i class="waiting"></i>Queued to unload</span><span><i class="unload"></i>Unloading</span><span><i class="blocked"></i>Held until sale</span><span><i class="departed"></i>Returning to sea</span></div>
             <div class="actions"><button id="screenshot" type="button">Save map</button><button id="fullscreen" type="button" aria-expanded="false" aria-controls="arena">Expand map</button></div>
           </div>
         </div>

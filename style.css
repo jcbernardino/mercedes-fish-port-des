@@ -122,7 +122,8 @@ nav a:hover, nav a[aria-current] { color: var(--sky); }
 #divider { width: 12px; flex: 0 0 12px; cursor: col-resize; touch-action: none; background: var(--panel-alt); border-inline: 1px solid var(--line); }
 #divider:hover, #divider:active { background: var(--blue); }
 .comparison-tools, .map-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--panel-alt); border-block: 1px solid var(--line); }
-.comparison-tools label, .speed { display: flex; align-items: center; gap: 7px; }
+.run-options { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.comparison-tools label, .departure-timing, .speed { display: flex; align-items: center; gap: 7px; }
 .comparison-tools input, .speed input { width: 110px; }
 .speed output { min-width: 42px; color: var(--sky); }
 .capacity-tools { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -315,9 +316,10 @@ dialog h2 { font-size: 27px; }
   .capacity-tools button { width: 42px; }
   .controls { align-items: stretch; }
   .transport { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-  .controls .speed, .scenario-field { width: 100%; }
+  .run-options, .controls .speed, .departure-timing, .scenario-field { width: 100%; }
   .controls .speed input { flex: 1; }
-  .scenario-field select { flex: 1; width: auto; }
+  .departure-timing select, .scenario-field select { flex: 1; width: auto; }
+  .departure-timing select { min-height: 44px; }
   .comparison-tools label { flex-wrap: wrap; }
   #scenes.comparing { display: block; }
   #scenes.comparing .compare-scene { border-top: 1px solid var(--line); }
