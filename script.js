@@ -137,9 +137,10 @@ class Queue {
 }
 
 class Port {
-  constructor(params, { live = false, warm = 0, verify = false, demand = null } = {}) {
+  constructor(params, { live = false, warm = 0, verify = false, demand = null, animationClock = () => globalThis.performance.now() } = {}) {
     this.p = { ...params };
     this.live = live;
+    this.animationClock = animationClock;
     this.verify = verify;
     this.warm = warm;
     this.end = warm + params.hours * 60;
@@ -456,7 +457,7 @@ class Port {
 
   addRecent(boat, kind) {
     if (!this.live) return;
-    const now = globalThis.performance.now();
+    const now = this.animationClock();
     let visualTime = now;
     if (kind !== 'sold') {
       visualTime = Math.max(now, this.lastBoatAnimation[kind] + BOAT_SPACING_MS);
@@ -471,7 +472,7 @@ class Port {
 
   moveBuyer(person, kind, station) {
     if (!this.buyerMoves) return;
-    const now = globalThis.performance.now();
+    const now = this.animationClock();
     const leaving = kind === 'leaving';
     const lane = leaving ? 'exit-' + station.id : kind;
     const interval = leaving ? BUYER_EXIT_MS : BUYER_WALK_SPACING_MS;
@@ -781,7 +782,12 @@ const ciText = (stats, precision = 2) => stats.mean === null ? '—' : fmt(stats
 let params = { ...BASE };
 let mode = 0;
 let paperMode = false;
-let sim = new Port(params, { live: true, demand: LIVE_BUYER_DEMAND });
+let visualClock = performance.now();
+let lastPlaybackTick = visualClock;
+let playbackRate = Number($('speed').value);
+let targetClock = 0;
+const animationClock = () => visualClock;
+let sim = new Port(params, { live: true, demand: LIVE_BUYER_DEMAND, animationClock });
 let comparison = null;
 let playing = false;
 let jumping = false;
@@ -989,7 +995,7 @@ function hit(list, pool, kind, target, x, y, w, h) {
   list.push(area);
 }
 
-function drawPort(canvas, port, index, now) {
+function drawPort(canvas, port, index, now = visualClock) {
   const s = surface(canvas);
   if (!s) return;
   const { ctx, width: w, height: h } = s;
@@ -1477,7 +1483,7 @@ function setupCompare() {
   if (comparison && selectedSim === comparison) clearSelection();
   if ($('compare').getAttribute('aria-pressed') !== 'true') { comparison = null; return; }
   const index = Number($('compare-preset').value);
-  comparison = new Port(preset(index, { seed: params.seed, hours: params.hours }), { live: true, demand: sim.buyerDemand });
+  comparison = new Port(preset(index, { seed: params.seed, hours: params.hours }), { live: true, demand: sim.buyerDemand, animationClock });
   comparison.end = sim.end;
   processThrough(comparison, sim.t, Infinity);
   comparison.clearRecent();
@@ -1490,7 +1496,8 @@ function stopJump() {
 function resetSimulation() {
   stopJump();
   playing = false;
-  sim = new Port(params, { live: true, demand: paperMode ? null : LIVE_BUYER_DEMAND });
+  targetClock = 0;
+  sim = new Port(params, { live: true, demand: paperMode ? null : LIVE_BUYER_DEMAND, animationClock });
   setupCompare();
   traceDirty = true;
   boatOptions = 0;
@@ -1685,13 +1692,16 @@ function updateHUD(force = false) {
   drawLive();
 }
 function stopPlayback() {
+  advancePlayback(performance.now());
   playing = false;
   stopJump();
   updateHUD(true);
 }
 function beginPlayback() {
-  if (jumping) return;
+  if (jumping || playing) return;
   if (sim.done) resetSimulation();
+  advancePlaybackClocks(performance.now());
+  targetClock = sim.t;
   playing = true;
   updateHUD(true);
 }
@@ -1703,6 +1713,28 @@ function processThrough(port, until, limit) {
   let count = 0;
   while (count < limit && !port.done && port.step(until)) count++;
   return count;
+}
+function advancePlaybackClocks(now) {
+  const elapsed = now - lastPlaybackTick;
+  if (elapsed <= 0) return;
+  lastPlaybackTick = now;
+  if (document.hidden) return;
+
+  // Give the figures a readable walking speed while the event clock uses the full multiplier.
+  const motionRate = .35 + .65 * (playbackRate - 1) / 9;
+  visualClock += elapsed * motionRate;
+  if (playing) targetClock = Math.min(sim.end, Math.max(sim.t, targetClock) + elapsed * playbackRate / 1000);
+}
+function advancePlayback(now) {
+  advancePlaybackClocks(now);
+  if (!playing || document.hidden) return false;
+
+  const processed = processThrough(sim, targetClock, 400);
+  if (comparison) processThrough(comparison, targetClock, 400);
+  traceDirty ||= processed > 0;
+  if (!sim.done || comparison && !comparison.done) return false;
+  playing = false;
+  return true;
 }
 function stepForward() {
   stopPlayback();
@@ -1776,7 +1808,15 @@ $('boat-select').addEventListener('change', e => {
 });
 $('boat-select').closest('details').addEventListener('toggle', () => updateHUD(true));
 $('close-entity').addEventListener('click', () => { clearSelection(); updateHUD(); });
-$('speed').addEventListener('input', e => setText('speed-value', e.target.value + '×'));
+function changeSpeed(event) {
+  // Charge elapsed time at the previous rate up to the instant the slider moves.
+  advancePlaybackClocks(performance.now());
+  playbackRate = Number(event.currentTarget.value);
+  setText('speed-value', playbackRate + '×');
+}
+$('speed').addEventListener('input', changeSpeed);
+$('speed').addEventListener('change', changeSpeed);
+document.addEventListener('visibilitychange', () => { lastPlaybackTick = performance.now(); });
 $('departure-timing').addEventListener('change', e => setParam('behavior', e.target.value));
 $('play').addEventListener('click', togglePlayback);
 $('step').addEventListener('click', stepForward);
@@ -1840,12 +1880,11 @@ function download(file, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 $('screenshot').addEventListener('click', () => {
-  const now = performance.now();
-  drawPort($('port'), sim, 0, now);
+  drawPort($('port'), sim, 0);
   let canvas = $('port');
   if (comparison) {
     const second = $('port-b');
-    drawPort(second, comparison, 1, now);
+    drawPort(second, comparison, 1);
     canvas = element('canvas');
     canvas.width = $('port').width + second.width;
     canvas.height = Math.max($('port').height, second.height);
@@ -2661,31 +2700,17 @@ document.addEventListener('click', event => {
   button.append(ripple);
 });
 
-let lastFrame = performance.now(), lastHUD = 0, lastDrawing = 0;
-let targetClock = 0;
-let framePort = sim;
+let lastHUD = 0, lastDrawing = 0;
 function animationFrame(now) {
-  const delta = Math.min(.08, (now - lastFrame) / 1000);
-  lastFrame = now;
-  if (framePort !== sim) { framePort = sim; targetClock = 0; }
-  if (playing) {
-    targetClock = Math.min(sim.end, Math.max(sim.t, targetClock + Number($('speed').value) * delta));
-    const processed = processThrough(sim, targetClock, 400);
-    if (comparison) processThrough(comparison, targetClock, 400);
-    traceDirty ||= processed > 0;
-    if (sim.done && (!comparison || comparison.done)) {
-      playing = false;
-      updateHUD(true);
-    }
-  } else targetClock = sim.t;
+  if (advancePlayback(now)) updateHUD(true);
   if (now - lastDrawing > (motion.matches ? 95 : 15)) {
     lastDrawing = now;
     drawHero(now);
     const primary = $('port').getBoundingClientRect();
-    if (primary.bottom >= 0 && primary.top < innerHeight) drawPort($('port'), sim, 0, now);
+    if (primary.bottom >= 0 && primary.top < innerHeight) drawPort($('port'), sim, 0);
     if (comparison) {
       const secondary = $('port-b').getBoundingClientRect();
-      if (secondary.bottom >= 0 && secondary.top < innerHeight) drawPort($('port-b'), comparison, 1, now);
+      if (secondary.bottom >= 0 && secondary.top < innerHeight) drawPort($('port-b'), comparison, 1);
     }
     const target = Number.isFinite(gaugeTarget) ? gaugeTarget : 1.25;
     if (Math.abs((gaugeShown || 0) - target) > .001) {
@@ -2699,8 +2724,8 @@ function animationFrame(now) {
 refreshTheme = () => {
   readColors();
   drawHero(performance.now());
-  drawPort($('port'), sim, 0, performance.now());
-  if (comparison) drawPort($('port-b'), comparison, 1, performance.now());
+  drawPort($('port'), sim, 0);
+  if (comparison) drawPort($('port-b'), comparison, 1);
   drawLive();
   drawBatch();
   drawGauge();
@@ -2712,8 +2737,8 @@ const mapObserver = new IntersectionObserver(entries => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;
     if (entry.target === $('hero-chart')) drawHero(now);
-    else if (entry.target === $('port')) drawPort(entry.target, sim, 0, now);
-    else if (comparison) drawPort(entry.target, comparison, 1, now);
+    else if (entry.target === $('port')) drawPort(entry.target, sim, 0);
+    else if (comparison) drawPort(entry.target, comparison, 1);
   }
 });
 for (const node of [$('hero-chart'), $('port'), $('port-b')]) mapObserver.observe(node);
