@@ -912,6 +912,18 @@ function harborBoat(ctx, x, y, width, state, selectedBoat = false) {
     state === 'returning' ? -1 : 1);
 }
 
+/** Draw a compact ID and direction tag for boats entering or leaving the harbor. */
+function boatLaneTag(ctx, x, y, text, borderColor, textColor = theme.text, maxX = Infinity) {
+  const fontSize = 8;
+  ctx.save();
+  ctx.font = fontSize + 'px "JetBrains Mono", monospace';
+  const width = Math.ceil(ctx.measureText(text).width) + 8;
+  const cx = clamp(x, width / 2 + 2, maxX - width / 2 - 2);
+  box(ctx, cx - width / 2, y - 9, width, 11, theme.panel, borderColor, 3);
+  label(ctx, text, cx, y, textColor, fontSize, 'center', width - 4);
+  ctx.restore();
+}
+
 function buyerIcon(ctx, x, y, size, color) {
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -1072,6 +1084,8 @@ function drawPort(canvas, port, index, now = visualClock) {
       const x = entryEnd * age - entryWidth / 2;
       const picked = selectedSim === port && selected === boat.id;
       harborBoat(ctx, x, entryY, entryWidth, 'arriving', picked);
+      boatLaneTag(ctx, x, entryY + 14, (mini ? '→ B' : 'IN · B') + boat.id,
+        picked ? theme.text : theme.sky, picked ? theme.text : theme.sky, pier - 4);
       hit(hits, pool, 'boat', boat, x - entryWidth / 2, entryY - 10, entryWidth, 20);
     }
   }
@@ -1281,6 +1295,8 @@ function drawPort(canvas, port, index, now = visualClock) {
       const x = pier - 5 - (pier + returnWidth / 2 - 5) * age;
       const picked = selectedSim === port && selected === recent.boat.id;
       harborBoat(ctx, x, returnY, returnWidth, 'returning', picked);
+      boatLaneTag(ctx, x, returnY - 10, (mini ? '← B' : 'OUT · B') + recent.boat.id,
+        picked ? theme.text : theme.sub, picked ? theme.text : theme.text, pier - 4);
       hit(hits, pool, 'boat', recent.boat, x - returnWidth / 2, returnY - 10, returnWidth, 20);
     }
   }
